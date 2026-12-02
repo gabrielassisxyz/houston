@@ -42,7 +42,7 @@ export const LOAD_TRACK_MARKS: readonly { label: string; percent: number }[] = [
   { label: "09h", percent: (END_LIMIT_MINUTES / TRACK_END_MINUTES) * 100 },
 ];
 
-interface ZonedTime {
+export interface ZonedTime {
   /** Calendar date in São Paulo, `YYYY-MM-DD`. */
   date: string;
   /** Minutes since that date's midnight, with seconds as a fraction. */
@@ -62,13 +62,13 @@ const zonedFormat = new Intl.DateTimeFormat("en-US", {
   hourCycle: "h23",
 });
 
-function parseInstant(value: string | Date | null | undefined): Date | null {
+export function parseInstant(value: string | Date | null | undefined): Date | null {
   if (value === null || value === undefined) return null;
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function zoned(instant: Date): ZonedTime {
+export function zoned(instant: Date): ZonedTime {
   const parts: Record<string, string> = {};
   for (const part of zonedFormat.formatToParts(instant)) parts[part.type] = part.value;
   const hour = Number(parts.hour);
