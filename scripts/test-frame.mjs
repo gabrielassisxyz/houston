@@ -470,6 +470,10 @@ try {
     assert.equal(await loc.getAttribute("data-tone"), expected.tone, `${id}: tone`);
     assert.equal(await loc.getAttribute("title"), expected.title, `${id}: count line`);
     assert.equal(await loc.getAttribute("aria-label"), expected.title, `${id}: aria-label is the count line`);
+    // The design draws every count in the same quiet colour, whatever the source's state.
+    const cls = (await loc.getAttribute("class")) ?? "";
+    assert.ok(cls.includes("text-[var(--text-2)]"), `${id}: count in the quiet text colour, got ${cls}`);
+    assert.ok(!/text-\[var\(--(alert|brand)\)\]/.test(cls), `${id}: count never in the alert or brand colour`);
   }
   await checkCount("count-complete", { count: "3", state: "complete", glyph: "●", label: "Coleta completa", tone: "muted", title: "3 de 3 registros" });
   await checkCount("count-partial-historical", { count: "—", state: "partial_historical", glyph: "◐", label: "Coleta parcial", tone: "primary", title: "3 de 3 registros históricos · total não confirmado" });

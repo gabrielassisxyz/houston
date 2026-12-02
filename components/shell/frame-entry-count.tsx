@@ -1,7 +1,6 @@
 "use client";
 import * as React from "react";
 import { describeWorkStatus, type WorkStatusSource } from "@/lib/work-status";
-import { cn } from "@/lib/utils";
 
 export interface FrameEntryCountProps {
   /** Shaped source from the work snapshot, or null while loading/unconfigured. */
@@ -14,12 +13,6 @@ export interface FrameEntryCountProps {
   shown?: number;
   /** Test id for the browser harness. */
   testId?: string;
-}
-
-function toneClass(tone: string): string {
-  if (tone === "alert") return "text-[var(--alert)]";
-  if (tone === "primary") return "text-[var(--brand)]";
-  return "text-[var(--text-3)]";
 }
 
 /**
@@ -48,11 +41,9 @@ export function FrameEntryCount({
       title={display.countLine}
       aria-label={display.countLine}
       data-testid={testId}
-      className={cn(
-        "shrink-0 tabular-nums text-[12px] leading-none",
-        display.weight === "semibold" ? "font-semibold" : "font-normal",
-        toneClass(display.tone),
-      )}
+      // The design draws every entry's count the same quiet way; the status colours of
+      // table A belong to a screen's status line, not to the frame.
+      className="shrink-0 font-mono text-[12px] font-normal leading-none tabular-nums text-[var(--text-2)]"
     >
       {display.count}
     </span>
