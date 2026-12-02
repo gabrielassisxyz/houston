@@ -7,6 +7,7 @@ const nodeRequire = createRequire(import.meta.url);
 import ts from 'typescript';
 import { chromium } from 'playwright';
 import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
+import { countCopies, expectOneCopy } from "./lib/copy-count.mjs";
 const cache = new Map();
 function load(relative) {
   const url = new URL(relative, import.meta.url);
@@ -142,7 +143,10 @@ try {
   await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: false }) }));
   await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: mergedDemo, projects: [{ id: 'demo', name: 'Demo', kind: 'demo', count: beads.length }], failed: [] }) }));
   await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody({ sprints: SPRINTS }) }));
-  const heading=name=>page.getByRole('heading',{name,exact:true}).waitFor();
+  // Every view this script lands on but Focus has one search input. A load once left a hidden
+  // server-rendered copy of the page beside the client-rendered one, so each landing counts them.
+  const SEARCH='input[data-search]';
+  const heading=async name=>{await page.getByRole('heading',{name,exact:true}).waitFor();if(name!=='Focus') await expectOneCopy(page,SEARCH,`${name} at ${page.url()}`);};
   const nav=async name=>{await page.getByRole('button',{name,exact:true}).click();await heading(name);};
   const search=()=>page.locator('input[data-search]');
   const expectIds=async expected=>{await page.waitForFunction(wanted=>JSON.stringify([...new Set([...document.querySelectorAll('main [data-keyboard-bead-id]')].map(n=>n.dataset.keyboardBeadId))].sort())===JSON.stringify(wanted),[...expected].sort());};
@@ -150,6 +154,7 @@ try {
   const sprintTrigger=()=>page.getByTestId('sprint-menu-trigger');
   const sprintOption=val=>page.getByTestId('sprint-menu').locator(`[data-sprint-value="${val}"]`);
 
+  await countCopies(page,[SEARCH]);
   await page.goto(`${base}/p/demo?view=list&assignee=&custom=keep#anchor`);
   await heading('List'); await expectIds(['blank']);
   await nav('Board'); await expectIds(['blank']);
@@ -171,7 +176,10 @@ try {
   // A bookmark's existing search gets a new edit entry, rather than being replaced.
   await page.goto(`${base}/p/demo?view=list&q=Task`); await heading('List');
   await search().fill('Task beta'); await expectIds(['beta']);
-  await page.goBack(); await heading('List'); assert.equal(await search().inputValue(),'Task');
+  // Back moves the URL at once; the input follows when the router commits the traversal.
+  await page.goBack(); await heading('List');
+  await page.waitForFunction(want=>document.querySelector('input[data-search]')?.value===want,'Task');
+  assert.equal(await search().inputValue(),'Task');
   // Clear All is one atomic entry and preserves the independent Done window.
   await page.goto(`${base}/p/demo?view=board&archived=1&assignee=Alice&label=a%26b&done=7&custom=keep#anchor`);
   await heading('Board'); await expectIds(['alpha']);

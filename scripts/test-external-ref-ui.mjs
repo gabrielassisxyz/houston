@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { countCopies, expectOneCopy } from "./lib/copy-count.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated server started from the current build');
@@ -122,7 +123,11 @@ async function open(url, { beads = projectBeads(), readOnly = false, viewport = 
     unrouted.push(`${method} ${path}: ${unexpectedError(method, path)}`);
     return failUnknown(route);
   });
+  // Every view this script opens has one search input. A load once left a hidden server-rendered
+  // copy of the page beside the client-rendered one, so each load counts them.
+  await countCopies(page, ['input[data-search]']);
   await page.goto(`${base}${url}`);
+  await expectOneCopy(page, 'input[data-search]', `${step}: ${url}`);
 }
 
 async function eventually(check, message) {
