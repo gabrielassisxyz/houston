@@ -11,6 +11,7 @@ import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useHydrated } from "@/components/shell/frame-capabilities";
 import { moveInEdit, moveOutEdit, sizeEdit, useSprintLabels } from "@/hooks/use-sprint-labels";
 import { CapacityBar } from "@/components/sprints/capacity-bar";
+import { ClosingAlert } from "@/components/sprints/closing-alert";
 import { SprintBeadRow } from "@/components/sprints/sprint-bead-row";
 import { BacklogFilters, backlogOf, newestFirst } from "@/components/sprints/sprint-backlog";
 import { SprintSummaryView, plural } from "@/components/sprints/sprint-summary";
@@ -180,28 +181,6 @@ function RunControls({ sprint, members, failed }: { sprint: Sprint; members: All
   );
 }
 
-/** A close that stopped halfway: the sprint is `closing` and these beads still carry its label. */
-function ClosingAlert({ sprint, readOnly }: { sprint: Sprint; readOnly: boolean }) {
-  const close = useCloseSprint();
-  return (
-    <div role="alert" data-testid="closing-alert" className="mb-6 rounded-[13px] border border-destructive/40 bg-destructive/5 p-[14px_18px] text-[12.5px] text-destructive">
-      <p className="font-semibold">The close did not finish. These beads still carry the sprint’s label:</p>
-      <ul className="my-2 flex flex-col gap-[3px]">
-        {sprint.pending.map((b) => (
-          <li key={`${b.projectId}:${b.id}`} data-testid="pending-bead">
-            <span className="font-semibold">{b.projectName}</span> <span className="font-mono">{b.id}</span> {b.title}
-          </li>
-        ))}
-      </ul>
-      {!readOnly && (
-        <button type="button" disabled={close.isPending} onClick={() => close.mutate(sprint.id, { onError: toastError })} className={secondaryButton}>
-          Try again
-        </button>
-      )}
-    </div>
-  );
-}
-
 function Message({ children }: { children: React.ReactNode }) {
   return <p className="text-[var(--text-3)]">{children}</p>;
 }
@@ -243,7 +222,7 @@ function SprintBody({ sprint, beads, projects, failed, canEdit, readOnly }: {
         <Facts sprint={sprint} controls={canEdit ? <RunControls sprint={sprint} members={members} failed={failed} /> : null} />
         <CapacityBar committed={committed} capacity={sprint.capacity} unsized={unsized} done={sprint.state === "planned" ? null : done} />
       </section>
-      {sprint.state === "closing" && <ClosingAlert sprint={sprint} readOnly={readOnly} />}
+      {sprint.state === "closing" && <ClosingAlert sprint={sprint} readOnly={readOnly} className="mb-6" />}
       <section data-testid="members" className="mb-6">
         <SectionTitle>In this sprint ({members.length})</SectionTitle>
         {members.length === 0 ? (

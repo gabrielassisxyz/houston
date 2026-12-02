@@ -1,27 +1,29 @@
-// Entry points to /sprints: a launcher card (one or more registered projects,
-// after the all-projects card) and a link in the board's second column. The
-// switcher carries no Sprints item. The project list and every project and
-// all-projects API response are answered from fixtures through page.route,
-// so the project the server registered from its own checkout is never
-// opened. Requests are counted before each click: the entries themselves
-// fetch nothing.
+// Entry points to /sprints: the navigation frame (wide sidebar, expanded rail on the board area,
+// and narrow strip) plus the link in the board's second column. The project switcher carries no
+// Sprints item. Every /api/ response comes from fixtures through page.route, so the server's own
+// checkout project is never opened, and requests are recorded before each click so entries fetch
+// nothing beyond the current page's fixtures.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { capabilitiesBody, viewerModeBody, snapshotBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import {
+  capabilitiesBody,
+  viewerModeBody,
+  snapshotBody,
+  allBeadsBody,
+  sprintsBody,
+  unexpectedError,
+  failUnknown,
+} from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
 
-const demo = { id: "demo", name: "Demo", path: null, hasBeads: true };
 const registered = (id, name) => ({ id, name, path: `/fixture/${id}`, hasBeads: true });
 const alpha = registered("alpha", "Alpha App");
 const beta = registered("beta", "Beta Tools");
 
-let projects = [demo];
+let projects = [alpha, beta];
 const unexpected = [];
-// Requests for sprint or merged data, each with the page it was made from. The pages that show
-// that data make them; a launcher or a switcher that does is fetching for an entry that only
-// navigates.
 const dataFetches = [];
 
 const browser = await chromium.launch();
@@ -33,57 +35,52 @@ async function installFixtures(context) {
     unexpected.push(unexpectedError(request.method(), new URL(request.url()).pathname));
     return failUnknown(route);
   });
-  await context.route("**/api/capabilities", (route) => {
-    return route.fulfill({ json: capabilitiesBody() });
-  });
+  await context.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
   await context.route("**/api/projects", (route) => route.fulfill({ json: { projects } }));
   await context.route("**/api/p/*/**", (route) => {
-    const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/beads/stream")) return route.abort();
-    if (path.endsWith("/beads")) {
+    const pathname = new URL(route.request().url()).pathname;
+    if (pathname.endsWith("/beads/stream")) return route.abort();
+    if (pathname.endsWith("/beads")) {
       return route.fulfill({
-        json: { beads: [], meta: { kind: "br", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000 } },
+        json: {
+          beads: [],
+          meta: { kind: "br", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000 },
+        },
       });
     }
     return route.fulfill({ json: {} });
   });
-  const recordAndAbort = (route) => {
+  await context.route("**/api/all/beads/stream", (route) => {
+    return route.fulfill({
+      status: 200,
+      headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+      body: "retry: 600000\n: connected\n\n",
+    });
+  });
+  await context.route("**/api/all/beads", (route) => {
+    dataFetches.push({ url: "/api/all/beads", from: new URL(page.url()).pathname });
+    return route.fulfill({ json: allBeadsBody({ beads: [], projects: [] }) });
+  });
+  await context.route("**/api/sprints**", (route) => {
     dataFetches.push({ url: new URL(route.request().url()).pathname, from: new URL(page.url()).pathname });
-    return route.abort();
-  };
-  await context.route("**/api/all/**", recordAndAbort);
-  await context.route("**/api/sprints**", recordAndAbort);
-  await context.route("**/api/work/snapshot", (route) => {
-    return route.fulfill({ json: snapshotBody() });
+    return route.fulfill({ json: sprintsBody({ sprints: [] }) });
   });
-  await context.route("**/api/viewer-mode", (route) => {
-    return route.fulfill({ json: viewerModeBody() });
-  });
+  await context.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await context.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody() }));
 }
 
-const sprintsCard = () => page.getByRole("button", { name: /^Sprints/ });
 const atSprints = (url) => url.pathname === "/sprints";
-// Requests the shell makes on its own and that read no tracker.
-const shell = /\/api\/viewer-mode(\?|$)/;
+const frameNav = () => page.locator('nav[aria-label="Principal"]:visible');
+const frameSprints = () => frameNav().getByRole("link", { name: "Sprints", exact: true });
+const columnSprints = () =>
+  page.locator('aside[aria-label="Board navigation"]:visible').getByRole("link", { name: "Sprints", exact: true });
+
 const stray = () => [
-  ...unexpected.filter((url) => !shell.test(url)),
-  ...dataFetches.filter((f) => f.from !== "/sprints" && f.from !== "/all").map((f) => `${f.url} from ${f.from}`),
+  ...unexpected,
+  ...dataFetches
+    .filter((f) => f.from !== "/sprints" && f.from !== "/all")
+    .map((f) => `${f.url} from ${f.from}`),
 ];
-
-async function openLauncher(list) {
-  projects = list;
-  await page.goto(`${base}/`);
-  await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
-  await page.getByRole("button", { name: /^Demo/ }).waitFor();
-}
-
-async function openSwitcher(list) {
-  projects = list;
-  await page.goto(`${base}/p/alpha`);
-  const trigger = page.getByRole("button", { name: /^Select project, current project/ }).first();
-  await trigger.click();
-  await page.getByRole("menuitem", { name: "All projects" }).first().waitFor();
-}
 
 try {
   const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
@@ -91,41 +88,64 @@ try {
   page.setDefaultTimeout(10_000);
   await installFixtures(context);
 
-  // Launcher, no real project: no card.
-  await openLauncher([demo]);
-  assert.equal(await sprintsCard().count(), 0, "launcher has no Sprints card without a real project");
-
-  // Launcher, one real project: the card shows and leads to /sprints.
-  await openLauncher([demo, alpha]);
-  assert.equal(await sprintsCard().count(), 1, "launcher shows one Sprints card with one project");
-  assert.deepEqual(stray(), [], "rendering the launcher fetched nothing beyond its fixtures");
-  await sprintsCard().click();
+  // Desktop wide frame from /: Sprints entry leads to /sprints without fetching sprints ahead of time.
+  await page.goto(`${base}/`);
+  await frameSprints().waitFor();
+  assert.equal(await frameSprints().getAttribute("href"), "/sprints");
+  assert.deepEqual(stray(), [], "rendering / fetched nothing for the Sprints frame entry");
+  await frameSprints().click();
   await page.waitForURL(atSprints);
+  await page.getByTestId("sprints-strip-summary").waitFor();
+  assert.equal(await frameSprints().getAttribute("aria-current"), "page", "frame marks Sprints active on /sprints");
 
-  // Launcher, two real projects: All projects stays first, Sprints follows it.
-  await openLauncher([demo, alpha, beta]);
-  const cards = await page.locator('[role="button"][tabindex="0"]').allInnerTexts();
-  assert.match(cards[0], /^All projects/, "the all-projects card is still first");
-  assert.match(cards[1], /^Sprints/, "the Sprints card follows the all-projects card");
-  assert.equal(await sprintsCard().count(), 1, "exactly one Sprints card with two projects");
-
-  // Switcher carries no Sprints item; the second column does.
-  await openSwitcher([demo, alpha]);
+  // Project board /p/alpha: switcher has no Sprints item; expanded rail and second column both lead to /sprints.
+  dataFetches.length = 0;
+  await page.goto(`${base}/p/alpha`);
+  const trigger = page.getByRole("button", { name: /^Select project, current project/ }).first();
+  await trigger.click();
+  await page.getByRole("menuitem", { name: "All projects" }).first().waitFor();
   assert.equal(await page.getByRole("menuitem", { name: "Sprints", exact: true }).count(), 0, "switcher has no Sprints item");
   await page.keyboard.press("Escape");
-  const columnSprints = () => page.locator('aside[aria-label="Board navigation"]:visible').getByRole("link", { name: "Sprints", exact: true });
+
+  // Expand the collapsed board-area rail and enter /sprints through the frame.
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await frameSprints().waitFor();
+  assert.deepEqual(
+    dataFetches.filter((f) => f.url.startsWith("/api/sprints")),
+    [],
+    "rendering /p/alpha, opening the switcher, and expanding the rail fetched no sprint data",
+  );
+  await frameSprints().click();
+  await page.waitForURL(atSprints);
+  await page.getByTestId("sprints-strip-summary").waitFor();
+
+  // Board's second column on /p/alpha links to /sprints.
+  await page.goto(`${base}/p/alpha`);
   await columnSprints().waitFor();
   await columnSprints().click();
   await page.waitForURL(atSprints);
+  await page.getByTestId("sprints-strip-summary").waitFor();
 
-  // /all: the way to the sprints is the second column's link.
-  projects = [demo, alpha, beta];
+  // /all: the second column links to /sprints as well.
   await page.goto(`${base}/all`);
   await columnSprints().waitFor();
   await columnSprints().click();
   await page.waitForURL(atSprints);
+  await page.getByTestId("sprints-strip-summary").waitFor();
 
-  console.log("PASS: Sprints card appears as specified and the second column links to /sprints; the switcher carries no Sprints item");
+  // Narrow viewport (< 900px): the frame's top strip enters /sprints.
+  dataFetches.length = 0;
+  await page.setViewportSize({ width: 700, height: 900 });
+  await page.goto(`${base}/`);
+  await frameSprints().waitFor();
+  assert.deepEqual(stray(), [], "rendering / on narrow viewport fetched no sprint or all-beads data");
+  await frameSprints().click();
+  await page.waitForURL(atSprints);
+  await page.getByTestId("sprints-strip-summary").waitFor();
+  assert.equal(await frameSprints().getAttribute("aria-current"), "page", "narrow frame strip marks Sprints active");
+  assert.deepEqual(unexpected, [], "no unexpected API requests");
+
+  console.log("PASS: /sprints is entered through the navigation frame (wide, expanded rail, narrow strip) and the board's second column; switcher has no Sprints item");
 } catch (error) {
   console.error({ url: page?.url(), body: page ? (await page.locator("body").innerText()).slice(0, 3000) : "" });
   throw error;

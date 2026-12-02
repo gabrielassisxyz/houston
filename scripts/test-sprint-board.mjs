@@ -192,7 +192,9 @@ try {
   let context = await openScenario("/sprints", { readOnly: true });
   await page.getByTestId("sprint-row").first().waitFor();
   for (const s of SPRINTS) {
-    assert.equal(await boardLink(s.name).innerText(), "Board", `${s.name} (${s.state}) has a Board link`);
+    // The running card says "Open board"; planned and closed rows say "Board" (hou-0cn.28).
+    const expectedLabel = s.state === "active" || s.state === "closing" ? "Open board" : "Board";
+    assert.equal(await boardLink(s.name).innerText(), expectedLabel, `${s.name} (${s.state}) has a ${expectedLabel} link`);
     assert.equal(await boardLink(s.name).getAttribute("href"), `/all?label=sprint%3A${s.id}&done=all`, `${s.name}: the address of its sprint view`);
   }
   const listed = (await page.getByTestId("sprint-row").filter({ hasText: "Plan A" }).innerText()).match(/\d+ \/ \d+ points/)?.[0];
