@@ -5,6 +5,7 @@
 // Every /api/ response comes from fixtures through page.route, which also records each request.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -85,29 +86,37 @@ async function openScenario(url, { readOnly = false } = {}) {
       bead.status = body.status;
       return route.fulfill({ json: structuredClone(bead) });
     }
-    if (method !== "GET") return route.fulfill({ status: 500, json: { error: `unexpected ${method} ${pathname}` } });
+    if (method !== "GET") return failUnknown(route);
     if (pathname === "/api/viewer-mode") {
       s.viewerAnswers += 1;
-      return route.fulfill({ json: { readOnly } });
+      return route.fulfill({ json: viewerModeBody({ readOnly }) });
     }
     if (pathname === "/api/projects") {
       return route.fulfill({ json: { projects: PROJECTS.map((p) => ({ id: p.id, name: p.name, path: null, hasBeads: true })) } });
     }
     if (pathname === "/api/sprints") {
       s.sprintReads += 1;
-      return route.fulfill({ json: { sprints: SPRINTS } });
+      return route.fulfill({ json: sprintsBody({ sprints: SPRINTS }) });
     }
     if (pathname === "/api/all/beads") {
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads: PROJECTS.flatMap((p) => s.beads[p.id].map((b) => merged(p, b))),
-          meta: { kind: "all", readOnly, ...META, projects: PROJECTS.map((p) => ({ ...p, count: s.beads[p.id].length })), failed: [] },
-        },
+          projects: PROJECTS.map((p) => ({ ...p, count: s.beads[p.id].length })),
+          failed: [],
+          readOnly,
+        }),
       });
     }
+    if (pathname === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (pathname === "/api/capabilities") {
+      return route.fulfill({ json: capabilitiesBody() });
+    }
     if (pathname.endsWith("/beads/stream")) return route.abort();
-    if (pathname.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
-    return route.fulfill({ json: {} });
+    if (new URL(route.request().url()).pathname.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
+    return failUnknown(route);
   });
   await page.goto(`${base}${url}`);
   return context;

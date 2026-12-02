@@ -5,6 +5,7 @@
 // directory to also save two screenshots: the close confirmation and a closed sprint's summary.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -63,28 +64,34 @@ async function openScenario({ sprintRecord = sprint(), beads = [], failed = [], 
     }
     if (path === "/api/viewer-mode") {
       state.viewerAnswers += 1;
-      return route.fulfill({ json: { readOnly } });
+      return route.fulfill({ json: viewerModeBody({ readOnly }) });
     }
-    if (path === "/api/sprints") return route.fulfill({ json: { sprints: [state.sprint] } });
+    if (path === "/api/sprints") return route.fulfill({ json: sprintsBody({ sprints: [state.sprint] }) });
     if (path === "/api/all/beads") {
       state.beadGets += 1;
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads,
-          meta: {
-            kind: "all", readOnly: true, humanActor: "reviewer", humanAllowlist: [], pollIntervalMs: 300_000,
-            projects: [{ ...alpha, kind: "br", count: 1 }, { ...beta, kind: "br", count: 1 }], failed,
-          },
-        },
+          projects: [{ ...alpha, kind: "br", count: 1 }, { ...beta, kind: "br", count: 1 }],
+          failed,
+          readOnly: true,
+          humanAllowlist: [],
+        }),
       });
     }
     if (path === `/api/sprints/${ID}/start` && method === "POST") return onStart(route, state);
     if (path === `/api/sprints/${ID}/close` && method === "POST") return onClose(route, state);
     if (path === "/api/capabilities") {
-      return route.fulfill({ json: { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null } });
+      return route.fulfill({ json: capabilitiesBody({ chain: false, notes: false, obsidianVault: null }) });
     }
-    state.requests.push(`UNROUTED ${method} ${path}`);
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/projects") {
+      return route.fulfill({ json: { projects: [] } });
+    }
+    state.requests.push(`UNROUTED ${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   });
   await page.goto(`${base}/sprints/${ID}`);
   return { context, state };

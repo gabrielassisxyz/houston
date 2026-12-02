@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -160,7 +161,7 @@ async function openScenario(url, { storedPrefs } = {}) {
     const req = route.request();
     const { pathname } = new URL(req.url());
     if (pathname === "/api/viewer-mode") {
-      return route.fulfill({ json: { readOnly: false } });
+      return route.fulfill({ json: viewerModeBody({ readOnly: false }) });
     }
     if (pathname === "/api/projects") {
       return route.fulfill({ json: { projects: [{ id: "demo", name: "Demo", kind: "demo" }] } });
@@ -173,7 +174,17 @@ async function openScenario(url, { storedPrefs } = {}) {
       });
     }
     if (pathname === "/api/all/beads") {
-      return route.fulfill({ json: { beads: mergedBeads, meta: allMeta } });
+      return route.fulfill({
+        json: allBeadsBody({
+          beads: mergedBeads,
+          projects: allMeta.projects,
+          failed: allMeta.failed,
+          readOnly: allMeta.readOnly,
+          humanActor: allMeta.humanActor,
+          humanAllowlist: allMeta.humanAllowlist,
+          pollIntervalMs: allMeta.pollIntervalMs,
+        }),
+      });
     }
     if (pathname === "/api/p/demo/beads/stream") {
       return route.abort();
@@ -184,7 +195,16 @@ async function openScenario(url, { storedPrefs } = {}) {
     if (pathname === "/api/p/demo/order") {
       return route.fulfill({ json: { orders: {} } });
     }
-    return route.fulfill({ json: {} });
+    if (pathname === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (pathname === "/api/sprints") {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    if (pathname === "/api/capabilities") {
+      return route.fulfill({ json: capabilitiesBody() });
+    }
+    return failUnknown(route);
   });
 
   await page.goto(`${base}${url}`);

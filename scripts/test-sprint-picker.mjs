@@ -14,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -116,27 +117,29 @@ async function openScenario({ readOnly = false, holdMode = false } = {}) {
       return route.fulfill({ json: structuredClone(target) });
     }
     if (method !== "GET") {
-      s.unexpected.push(`${method} ${pathname}`);
-      return route.fulfill({ status: 500, json: { error: `unexpected ${method} ${pathname}` } });
+      s.unexpected.push(`${method} ${pathname}: ${unexpectedError(method, pathname)}`);
+      return failUnknown(route);
     }
     if (pathname === "/api/viewer-mode") {
       if (s.modeGate) await s.modeGate;
-      return route.fulfill({ json: { readOnly } });
+      return route.fulfill({ json: viewerModeBody({ readOnly }) });
     }
-    if (pathname === "/api/sprints") return route.fulfill({ json: { sprints: SPRINTS() } });
+    if (pathname === "/api/sprints") return route.fulfill({ json: sprintsBody({ sprints: SPRINTS() }) });
     if (pathname === "/api/all/beads") {
       s.listReads += 1;
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads: structuredClone(s.beads),
-          meta: {
-            kind: "all", readOnly, humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000,
-            projects: PROJECTS.map((p) => ({ ...p, count: s.beads.filter((b) => b.project.id === p.id).length })), failed: [],
-          },
-        },
+          projects: PROJECTS.map((p) => ({ ...p, count: s.beads.filter((b) => b.project.id === p.id).length })),
+          failed: [],
+          readOnly,
+        }),
       });
     }
-    return route.fulfill({ json: {} });
+    if (pathname === "/api/work/snapshot") return route.fulfill({ json: snapshotBody() });
+    if (pathname === "/api/capabilities") return route.fulfill({ json: capabilitiesBody() });
+    if (pathname === "/api/projects") return route.fulfill({ json: { projects: [] } });
+    return failUnknown(route);
   });
   await page.goto(`${base}/sprints`);
   return context;

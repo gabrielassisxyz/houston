@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -90,11 +91,11 @@ async function openScenario(url, { liveStream = false, holdBeads = false } = {})
 
     if (method !== "GET") {
       state.nonGet.push(`${method} ${path}`);
-      return route.fulfill({ status: 500, json: { error: `unexpected ${method} ${path}` } });
+      return failUnknown(route);
     }
     if (path === "/api/viewer-mode") {
       state.viewerAnswers += 1;
-      return route.fulfill({ json: { readOnly: false } });
+      return route.fulfill({ json: viewerModeBody({ readOnly: false }) });
     }
     if (path === "/api/projects") {
       return route.fulfill({
@@ -111,21 +112,15 @@ async function openScenario(url, { liveStream = false, holdBeads = false } = {})
     if (path === "/api/all/beads") {
       if (state.beadsGate) await state.beadsGate;
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads: [alpha, beta].flatMap((p) => projectBeads[p.id].map((b) => mergedBead(p, b))),
-          meta: {
-            kind: "all",
-            readOnly: false,
-            humanActor: "reviewer",
-            humanAllowlist: ["reviewer"],
-            pollIntervalMs: 300_000,
-            projects: [
-              { id: alpha.id, name: alpha.name, kind: alpha.kind, count: projectBeads.alpha.length },
-              { id: beta.id, name: beta.name, kind: beta.kind, count: projectBeads.beta.length },
-            ],
-            failed: [],
-          },
-        },
+          projects: [
+            { id: alpha.id, name: alpha.name, kind: alpha.kind, count: projectBeads.alpha.length },
+            { id: beta.id, name: beta.name, kind: beta.kind, count: projectBeads.beta.length },
+          ],
+          failed: [],
+          readOnly: false,
+        }),
       });
     }
     if (path === "/api/all/beads/stream") {
@@ -161,10 +156,16 @@ async function openScenario(url, { liveStream = false, holdBeads = false } = {})
       return route.fulfill({ json: { items: [] } });
     }
     if (path === "/api/capabilities") {
-      return route.fulfill({ json: { workDashboardUrl: null } });
+      return route.fulfill({ json: capabilitiesBody() });
     }
-    state.unexpected.push(path);
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/sprints") {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    state.unexpected.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   });
 
   await page.goto(`${base}${url}`);

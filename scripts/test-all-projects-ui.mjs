@@ -4,6 +4,15 @@
 // or written. What the page writes in editing mode is test-all-page-writes.mjs's to check.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import {
+  allBeadsBody,
+  capabilitiesBody,
+  failUnknown,
+  snapshotBody,
+  sprintsBody,
+  unexpectedError,
+  viewerModeBody,
+} from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -121,7 +130,8 @@ async function openScenario(url, { failed = [] } = {}) {
       });
     }
     // The page follows the viewer mode, so the read-only this script checks is stated, not assumed.
-    if (path === "/api/viewer-mode" && request.method() === "GET") return route.fulfill({ json: { readOnly: true } });
+    if (path === "/api/viewer-mode" && request.method() === "GET")
+      return route.fulfill({ json: viewerModeBody({ readOnly: true }) });
     // A write answered with 200 would look as if it had worked; it is recorded and refused instead.
     if (request.method() !== "GET") {
       writesSent.push(`${request.method()} ${path}`);
@@ -133,10 +143,19 @@ async function openScenario(url, { failed = [] } = {}) {
     }
     if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
     if (path === "/api/capabilities") {
-      return route.fulfill({ json: { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null } });
+      return route.fulfill({ json: capabilitiesBody() });
     }
-    state.unrouted.push(path);
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/sprints") {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    if (path === "/api/projects") {
+      return route.fulfill({ json: { projects: [] } });
+    }
+    state.unrouted.push(`${request.method()} ${path}: ${unexpectedError(request.method(), path)}`);
+    return failUnknown(route);
   });
 
   await page.goto(`${base}${url}`);

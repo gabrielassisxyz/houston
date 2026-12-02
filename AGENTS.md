@@ -102,7 +102,12 @@ run one at a time, and they come in three kinds:
   the wrapper, which starts an isolated server from the current build, runs the command and
   stops the server: `scripts/with-server.sh 3211 node scripts/test-br-store.mjs`.
 - **Browser**: Playwright scripts that answer the API from fixtures. The same wrapper runs them:
-  `scripts/with-server.sh 3211 node scripts/test-br-gates.mjs`.
+  `scripts/with-server.sh 3211 node scripts/test-br-gates.mjs`. Every script that
+  intercepts an `/api/` route answers the five shared reads (capabilities, the
+  work snapshot summary, the viewer mode, the all-projects beads and the sprints
+  list) from `scripts/lib/api-responders.mjs` and fails any other request with
+  its method and path in the message, so a new request fails by name. The new
+  `scripts/test-api-responders.mjs` proves that contract with a normal launch.
 
 Some scripts, for example `scripts/test-work-config.mjs`, `scripts/test-work-probe.mjs` and `scripts/test-pipeline-repo.mjs`, have a pure half and a server half and run the second only when `SCOTTY_TEST_URL`
 is set, so run those both ways.

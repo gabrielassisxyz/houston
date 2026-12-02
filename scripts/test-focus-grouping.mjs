@@ -1,6 +1,7 @@
 // Run only against an isolated demo server.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated demo server');
 const bead = (id, extra = {}) => ({ id, title: id, status: 'open', issue_type: 'task', priority: 1,
@@ -34,14 +35,25 @@ const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
   const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.route('**/api/**', (route) => failUnknown(route));
+  await page.route('**/api/projects', (route) => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo', path: null, hasBeads: true }] } }));
   await page.route('**/api/p/demo/**', async route => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith('/beads/stream')) return route.abort();
     if (path.endsWith('/beads')) return route.fulfill({ json: { beads, meta: {
       kind: 'demo', readOnly: true, pollIntervalMs: 1000, lanePrefix: 'ctx:', humanActor: 'reviewer', humanAllowlist: ['reviewer'],
     } } });
-    return route.fulfill({ json: beads.find(b => path.endsWith(`/beads/${b.id}`)) ?? {} });
+    const found = beads.find(b => path.endsWith(`/beads/${b.id}`));
+    if (!found) if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    return failUnknown(route);
+    return route.fulfill({ json: found });
   });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: true }) }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
   await page.goto(`${base}/p/demo?view=focus`);
   const group = page.getByRole('combobox', { name: 'Group by' });
   await group.waitFor();

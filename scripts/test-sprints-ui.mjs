@@ -5,6 +5,7 @@
 // Set SPRINTS_SHOT to a file path to also save a screenshot of the populated page.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -57,24 +58,24 @@ async function openScenario({ sprints = [], beads = [], failed = [], readOnly = 
         body: "retry: 600000\n: connected\n\n",
       });
     }
-    if (path === "/api/viewer-mode") return route.fulfill({ json: { readOnly } });
+    if (path === "/api/viewer-mode") return route.fulfill({ json: viewerModeBody({ readOnly }) });
     if (path === "/api/all/beads") {
       if (beadsFail) return route.fulfill({ status: 500, json: { error: "merged read broke" } });
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads,
-          meta: {
-            kind: "all", readOnly: true, humanActor: "reviewer", humanAllowlist: [],
-            pollIntervalMs: 300_000, projects: [{ ...alpha, kind: "br", count: 1 }, { ...beta, kind: "br", count: 1 }], failed,
-          },
-        },
+          projects: [{ ...alpha, kind: "br", count: 1 }, { ...beta, kind: "br", count: 1 }],
+          failed,
+          readOnly: true,
+          humanAllowlist: [],
+        }),
       });
     }
     if (path.startsWith("/api/sprints")) {
       const body = request.postData() ? JSON.parse(request.postData()) : undefined;
       if (method !== "GET") state.requests.push({ method, path, body });
       const id = decodeURIComponent(path.split("/")[3] ?? "");
-      if (method === "GET") return route.fulfill({ json: { sprints: state.sprints } });
+      if (method === "GET") return route.fulfill({ json: sprintsBody({ sprints: state.sprints }) });
       if (readOnly) return route.fulfill({ status: 403, json: { error: "Read-only mode", code: "read_only" } });
       if (refuse) return route.fulfill({ status: refuse.status, json: refuse.body });
       if (method === "POST") {
@@ -92,10 +93,16 @@ async function openScenario({ sprints = [], beads = [], failed = [], readOnly = 
       return route.fulfill({ json: { ok: true } });
     }
     if (path === "/api/capabilities") {
-      return route.fulfill({ json: { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null } });
+      return route.fulfill({ json: capabilitiesBody({ chain: false, notes: false, obsidianVault: null }) });
     }
-    state.unrouted.push(path);
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/projects") {
+      return route.fulfill({ json: { projects: [] } });
+    }
+    state.unrouted.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   });
   await page.goto(`${base}/sprints`);
   return { context, state };

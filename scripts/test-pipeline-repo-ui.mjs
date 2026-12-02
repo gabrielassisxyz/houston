@@ -2,6 +2,7 @@
 // Answers the API from fixtures so it passes under both launch modes.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated server started from the current build');
@@ -84,7 +85,7 @@ try {
     const method = request.method();
 
     if (path === '/api/viewer-mode' && method === 'GET') {
-      return route.fulfill({ json: { readOnly: false } });
+      return route.fulfill({ json: viewerModeBody({ readOnly: false }) });
     }
     if (path === '/api/projects' && method === 'GET') {
       return route.fulfill({ json: projectsList() });
@@ -139,10 +140,22 @@ try {
       state.puts.push(body);
       return route.fulfill({ json: { humanActor: 'reviewer', humanAllowlist: ['reviewer'], pollIntervalMs: 30000 } });
     }
-    if (method === 'GET') {
-      return route.fulfill({ json: {} });
+    if (path === '/api/work/snapshot' && method === 'GET') {
+      return route.fulfill({ json: snapshotBody() });
     }
-    return route.fulfill({ json: {} });
+    if (path === '/api/sprints' && method === 'GET') {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    if (path === '/api/capabilities' && method === 'GET') {
+      return route.fulfill({ json: capabilitiesBody() });
+    }
+    if (path === '/api/all/beads' && method === 'GET') {
+      return route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [], readOnly: false }) });
+    }
+    if (method === 'GET') {
+      return failUnknown(route);
+    }
+    return failUnknown(route);
   });
 
   const field = () => page.getByLabel('Repositório do pipeline');

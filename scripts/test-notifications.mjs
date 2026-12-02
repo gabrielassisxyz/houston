@@ -2,6 +2,7 @@
 // project data, so it never creates OS notifications or touches a Beads DB.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated app server");
@@ -56,6 +57,13 @@ try {
     if (tail === "activity") return route.fulfill({ json: { items: activity } });
     return route.fulfill({ json: {} });
   });
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
+  await page.route("**/api/all/beads", (route) =>
+    route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }),
+  );
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody() }));
 
   await page.goto(`${base}/p/${encodeURIComponent(projectOne)}`);
   await page.getByText("Historical escalation", { exact: true }).waitFor();

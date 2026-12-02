@@ -9,6 +9,7 @@
 // caller's own callback runs. They are marked "probe".
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -69,14 +70,12 @@ let state;
 let step = "start";
 
 function mergedResponse(s) {
-  return {
+  return allBeadsBody({
     beads: s.projects.flatMap((p) => (s.beads[p.id] ?? []).map((b) => mergedOf(p, b))),
-    meta: {
-      kind: "all", readOnly: true, humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000,
-      projects: s.projects.map((p) => ({ ...p, count: (s.beads[p.id] ?? []).length })),
-      failed: [],
-    },
-  };
+    projects: s.projects.map((p) => ({ ...p, count: (s.beads[p.id] ?? []).length })),
+    failed: [],
+    readOnly: true,
+  });
 }
 
 // The first read of a page is answered; every later one waits until the test lets it go.
@@ -91,7 +90,7 @@ async function answerRead(route, s, path) {
   if (path === "/api/viewer-mode") {
     if (s.modeGate) await s.modeGate;
     s.viewerAnswers += 1;
-    return route.fulfill({ json: { readOnly: s.readOnly } });
+    return route.fulfill({ json: viewerModeBody({ readOnly: s.readOnly }) });
   }
   // The snapshot is taken when the read starts, so a held read answers with what was true then.
   if (path === "/api/all/beads") return answerList(route, s, structuredClone(mergedResponse(s)));
@@ -107,7 +106,16 @@ async function answerRead(route, s, path) {
   if (path === "/api/projects") {
     return route.fulfill({ json: { projects: s.projects.map((p) => ({ id: p.id, name: p.name, path: null, hasBeads: true })) } });
   }
-  return route.fulfill({ json: {} });
+  if (path === "/api/work/snapshot") {
+    return route.fulfill({ json: snapshotBody() });
+  }
+  if (path === "/api/sprints") {
+    return route.fulfill({ json: sprintsBody() });
+  }
+  if (path === "/api/capabilities") {
+    return route.fulfill({ json: capabilitiesBody() });
+  }
+  return failUnknown(route);
 }
 
 function parseWrite(method, path, raw) {
@@ -211,8 +219,8 @@ async function answerWrite(route, s, request, method, path) {
   const raw = buffer ? buffer.toString("latin1") : "";
   const w = parseWrite(method, path, raw);
   if (!w || !s.beads[w.projectId]) {
-    s.unexpected.push(`${method} ${path}`);
-    return route.fulfill({ status: 500, json: { error: `unexpected ${method} ${path}` } });
+    s.unexpected.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   }
   s.writes.push(w);
   if (s.holdWrites?.(w)) {
@@ -221,8 +229,8 @@ async function answerWrite(route, s, request, method, path) {
   }
   const answer = applyWrite(s, w);
   if (answer === undefined) {
-    s.unexpected.push(`${method} ${path} (no such bead or action)`);
-    return route.fulfill({ status: 500, json: { error: `unexpected ${method} ${path}` } });
+    s.unexpected.push(`${method} ${path} (no such bead or action): ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   }
   return route.fulfill({ json: structuredClone(answer) });
 }

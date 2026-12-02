@@ -4,6 +4,7 @@
 // server registered from its own checkout is never opened.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -22,11 +23,12 @@ let page;
 
 async function installFixtures(context) {
   await context.route("**/api/**", (route) => {
-    unexpected.push(route.request().url());
-    return route.fulfill({ status: 500, json: { error: "not a fixture" } });
+    const request = route.request();
+    unexpected.push(unexpectedError(request.method(), new URL(request.url()).pathname));
+    return failUnknown(route);
   });
   await context.route("**/api/capabilities", (route) => {
-    return route.fulfill({ json: { workDashboardUrl: null } });
+    return route.fulfill({ json: capabilitiesBody() });
   });
   await context.route("**/api/projects", (route) => {
     return route.fulfill({ json: { projects } });
@@ -42,6 +44,18 @@ async function installFixtures(context) {
     return route.fulfill({ json: {} });
   });
   await context.route("**/api/all/**", (route) => route.abort());
+  await context.route("**/api/work/snapshot", (route) => {
+    return route.fulfill({ json: snapshotBody() });
+  });
+  await context.route("**/api/sprints", (route) => {
+    return route.fulfill({ json: sprintsBody() });
+  });
+  await context.route("**/api/all/beads", (route) => {
+    return route.fulfill({ json: allBeadsBody() });
+  });
+  await context.route("**/api/viewer-mode", (route) => {
+    return route.fulfill({ json: viewerModeBody() });
+  });
 }
 
 const launcherCard = () => page.getByRole("button", { name: /^All projects/ });

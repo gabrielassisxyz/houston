@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import ts from "typescript";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const nodeRequire = createRequire(import.meta.url);
 const cache = new Map();
@@ -167,22 +168,28 @@ async function allProjectsPage(beads) {
     }
     if (path === "/api/all/beads") {
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads,
-          meta: {
-            kind: "all",
-            readOnly: true,
-            humanActor: "reviewer",
-            humanAllowlist: ["reviewer"],
-            pollIntervalMs: 300_000,
-            projects: [{ ...alpha, kind: "br", count: 9 }, { ...beta, kind: "bd", count: 1 }],
-            failed: [],
-          },
-        },
+          projects: [{ ...alpha, kind: "br", count: 9 }, { ...beta, kind: "bd", count: 1 }],
+          failed: [],
+          readOnly: true,
+        }),
       });
     }
     if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/sprints") {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    if (path === "/api/projects") {
+      return route.fulfill({ json: { projects: [] } });
+    }
+    if (path === "/api/capabilities") {
+      return route.fulfill({ json: capabilitiesBody() });
+    }
+    return failUnknown(route);
   });
   return { context, writes };
 }
@@ -209,7 +216,19 @@ async function singleProjectPage(beads) {
         json: { beads, meta: { kind: "demo", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000 } },
       });
     }
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/sprints") {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    if (path === "/api/projects") {
+      return route.fulfill({ json: { projects: [] } });
+    }
+    if (path === "/api/capabilities") {
+      return route.fulfill({ json: capabilitiesBody() });
+    }
+    return failUnknown(route);
   });
   return { context, writes };
 }

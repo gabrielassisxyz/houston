@@ -1,6 +1,7 @@
 // Drawer dependency picker regression: fixtures and writes never leave this isolated demo server.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to the isolated server on port 43188");
@@ -29,13 +30,20 @@ try {
   const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   page = await context.newPage();
   page.setDefaultTimeout(10_000);
+  await page.route("**/api/**", (route) => failUnknown(route));
+  await page.route("**/api/viewer-mode", (route) => route.continue());
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects: [{ id: "demo", name: "Demo", path: null, hasBeads: true }] } }));
   await page.route("**/api/p/demo/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/beads/stream")) return route.abort();
     if (request.method() === "GET") {
       if (path.endsWith("/beads")) return route.fulfill({ json: { beads, meta: { kind: "demo", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000 } } });
-      return route.fulfill({ json: beads.find((b) => path.endsWith(`/beads/${b.id}`)) ?? {} });
+      const found = beads.find((b) => path.endsWith(`/beads/${b.id}`));
+      if (!found) if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    return failUnknown(route);
+      return route.fulfill({ json: found });
     }
     const body = request.postDataJSON();
     writes.push({ method: request.method(), path, body });
@@ -48,9 +56,19 @@ try {
       await new Promise((resolve) => { releasePending = resolve; });
     }
     const source = beads.find((b) => path.endsWith(`/beads/${b.id}/deps`));
+    if (!source) {
+      if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+      writes.push(`${request.method()} ${path}: ${unexpectedError(request.method(), path)}`);
+    return failUnknown(route);
+    }
     source.dependencies.push(dep(body.type, body.depends_on_id));
     return route.fulfill({ json: source });
   });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
 
   await page.goto(`${base}/p/demo`);
   await context.request.put(`${base}/api/viewer-mode`, { data: { readOnly: false } });
