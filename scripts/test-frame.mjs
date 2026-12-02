@@ -5,9 +5,10 @@
 // one scrolling nav row ending in Ajustes and the theme button. One
 // capabilities request on a cold load and none on navigation; exactly one
 // banner across route changes; the actor's name on / and on a project page;
-// /work redirects to /; a work route with no screen is a 404.
-// Each entry has a count slot worded by Rules table A; no entry uses it yet,
-// so the frame sends no /api/work/snapshot request. A harness page bundles
+// /work redirects to /work/incidents; a work route with no screen is a 404.
+// Each entry has a count slot worded by Rules table A; only the work entries
+// use it, so the frame sends no /api/work/snapshot request while work is off,
+// and with work on the Incidentes entry reads it. A harness page bundles
 // the real count component with synthetic sources (one per table row) through
 // route interception, so no route exists for it in the app.
 import assert from "node:assert/strict";
@@ -405,29 +406,30 @@ try {
     assert.ok(scrolled !== undefined, "strip nav measured");
   }
 
-  // --- /work redirects to / ---
+  // --- /work redirects to the first work screen ---
   step = "/work redirect";
   state = await openScenario({ width: 1440 });
   const raw = await fetch(`${base}/work`, { redirect: "manual" });
   assert.ok([307, 308].includes(raw.status), `/work is a temporary redirect, saw ${raw.status}`);
-  assert.equal(new URL(raw.headers.get("location") ?? "/", base).pathname, "/", "/work targets /");
+  assert.equal(new URL(raw.headers.get("location") ?? "/", base).pathname, "/work/incidents", "/work targets /work/incidents");
   await raw.arrayBuffer().catch(() => {});
   await page.goto(`${base}/work`);
-  assert.equal(new URL(page.url()).pathname, "/", "/work lands on /");
+  assert.equal(new URL(page.url()).pathname, "/work/incidents", "/work lands on /work/incidents");
 
   // --- 404 on a work route with no screen ---
   step = "work 404";
-  const missing = await page.goto(`${base}/work/incidents`);
-  assert.equal(missing?.status(), 404, "/work/incidents is a 404 until its screen lands");
+  const missing = await page.goto(`${base}/work/approvals`);
+  assert.equal(missing?.status(), 404, "/work/approvals is a 404 until its screen lands");
 
-  // --- work=true but no count still sends no snapshot request ---
-  step = "work true sends no snapshot without a count";
+  // --- work=true: the Incidentes entry's count reads the snapshot ---
+  step = "work true reads the snapshot for the Incidentes count";
   state = await openScenario({ width: 1440, work: true });
   await page.goto(`${base}/`);
   await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
   await eventually(async () => state.capsGets > 0, "capabilities answered with work=true");
-  await page.waitForTimeout(400);
-  assert.equal(state.snapshotGets, 0, "no snapshot request with work=true when no entry has a count");
+  await eventually(async () => state.snapshotGets > 0, "the Incidentes count asks for the snapshot with work=true");
+  const incidentsCount = page.locator('aside[aria-label="Navegação principal"]:visible [data-testid="frame-count-incidents"]');
+  await eventually(async () => (await incidentsCount.textContent()) === "—", "the Incidentes count is a dash with no snapshot to read");
 
   // --- Count slot: one test entry per row of Rules table A ---
   step = "count slot wordings";
@@ -488,7 +490,7 @@ try {
   assert.deepEqual(harnessErrors, [], "no uncaught page errors in the count harness");
   await harnessContext.close();
 
-  console.log("PASS frame: sidebar, rail and reset, strip, banner, request counts, actor, /work redirect and 404, count slot with no request and table A wordings");
+  console.log("PASS frame: sidebar, rail and reset, strip, banner, request counts, actor, /work redirect and 404, count slot only with work on and table A wordings");
 } catch (error) {
   console.error(`FAIL at step "${step}": ${error.stack ?? error}`);
   process.exitCode = 1;

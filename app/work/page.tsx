@@ -1,9 +1,6 @@
 import { redirect } from "next/navigation";
 
-/**
- * The framed work dashboard is gone. `/work` redirects to `/` for now;
- * B13, which creates `/work/incidents`, changes the target to it.
- */
+/** `/work` opens the first work screen, the incident list. */
 export default function WorkPage() {
-  redirect("/");
+  redirect("/work/incidents");
 }

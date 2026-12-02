@@ -8,6 +8,7 @@ import { Icon } from "@/components/icons";
 import { BuildBadge } from "@/components/build-badge";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { FrameCapabilitiesProvider } from "@/components/shell/frame-capabilities";
+import { WorkEntryCount } from "@/components/shell/work-entry-count";
 import { avatarColor, initials } from "@/lib/beads-view";
 import { cn } from "@/lib/utils";
 
@@ -18,10 +19,9 @@ interface FrameEntry {
   lang?: boolean;
   /**
    * Count slot, worded by Rules table A through
-   * `components/shell/frame-entry-count.tsx`. Future screens pass
-   * `<WorkEntryCount sourceKey="..." />` here; no entry passes one yet, so
-   * the frame mounts no snapshot hook and sends no `/api/work/snapshot`
-   * request.
+   * `components/shell/frame-entry-count.tsx`: a work screen with a source
+   * passes `<WorkEntryCount sourceKey="..." />`. Only work entries carry one,
+   * so the frame polls `/api/work/snapshot` only while `work` is on.
    */
   count?: React.ReactNode;
 }
@@ -37,6 +37,7 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/overnight") return "/overnight";
   if (pathname === "/all" || pathname.startsWith("/p/")) return "/all";
   if (pathname === "/sprints" || pathname.startsWith("/sprints/")) return "/sprints";
+  if (pathname === "/work/incidents" || pathname.startsWith("/work/incidents/")) return "/work/incidents";
   if (pathname === "/work/draft") return "/work/draft";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
@@ -246,7 +247,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const showSearch = data?.notes === true;
   const showWork = data?.work === true;
   const workEntries: FrameEntry[] = showWork
-    ? [{ href: "/work/draft", label: "Preparar item", lang: true }]
+    ? [
+        {
+          href: "/work/incidents",
+          label: "Incidentes",
+          lang: true,
+          count: <WorkEntryCount sourceKey="incidents" testId="frame-count-incidents" />,
+        },
+        { href: "/work/draft", label: "Preparar item", lang: true },
+      ]
     : [];
 
   const entries: FrameEntry[] = [
