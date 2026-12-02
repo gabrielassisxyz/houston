@@ -1,6 +1,6 @@
 // Isolated server only: the alert colour token resolves in light, dark and nord,
 // every theme defines it, each value is inside sRGB, and each reaches 4.5:1 on
-// its three surfaces. No screen uses the token yet.
+// its three surfaces.
 // SCOTTY_TEST_TMP=/tmp/sct-a scripts/with-server.sh 3211 node scripts/test-alert-token.mjs
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -89,26 +89,6 @@ for (const [id, block] of Object.entries(themeBlocks)) {
     assert.ok(ratio >= 4.5, `${id} alert ${raw} (${alertHex}) must reach 4.5:1 on ${surface}, got ${ratio.toFixed(2)}`);
   }
 }
-// No screen uses the token yet: only the stylesheet and this script may name it.
-function walk(dir, out = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else if (/\.(tsx?|css|mjs|js)$/.test(entry.name)) out.push(full);
-  }
-  return out;
-}
-const offenders = [];
-for (const dir of ['app', 'components', 'lib', 'hooks']) {
-  const abs = path.join(root, dir);
-  if (!fs.existsSync(abs)) continue;
-  for (const file of walk(abs)) {
-    if (file === path.join(root, 'app', 'globals.css')) continue;
-    const body = fs.readFileSync(file, 'utf8');
-    if (body.includes('--alert') || body.includes('color-alert')) offenders.push(path.relative(root, file));
-  }
-}
-assert.deepEqual(offenders, [], 'no screen may reference the alert token yet');
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated development server');
