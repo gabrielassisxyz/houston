@@ -373,7 +373,7 @@ function PlanningBody(props: {
           <div className="flex items-baseline gap-2">
             <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--text)]">No sprint</h2>
             <span data-testid="pool-count" className="font-mono text-[12px] text-[var(--text-2)]">
-              {backlog.length}
+              {poolTotal}
             </span>
           </div>
           <BacklogFilters

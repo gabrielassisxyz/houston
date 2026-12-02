@@ -234,6 +234,8 @@ try {
 
   // No row has inline S/M/L/XL size buttons.
   assert.equal(await page.getByRole("button", { name: /^(S|M|L|XL)$/ }).count(), 0, "no inline size buttons on rows");
+  // The old rows named each size button "Size S for <id>"; none of them may come back.
+  assert.equal(await page.getByRole("button", { name: /^Size (S|M|L|XL) for / }).count(), 0, "no per-row size buttons");
 
   // Unsized points cell renders a dashed "—".
   const unsizedCell = row("alpha:a-free").getByTestId("size-cell");
@@ -304,6 +306,7 @@ try {
   const q = backlog().getByRole("searchbox", { name: "Search the backlog" });
   await q.fill("login");
   assert.deepEqual(await idsIn(backlog()), ["alpha:a-101"], "search matches title");
+  assert.equal((await backlog().getByTestId("pool-count").innerText()).trim(), "3", "the heading counts the whole pool, not what the search leaves");
   await q.fill("b-303");
   assert.deepEqual(await idsIn(backlog()), ["beta:b-303"], "search matches bead id");
   await q.fill("Beta Tools");
