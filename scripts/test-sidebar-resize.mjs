@@ -6,6 +6,17 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 
+// Layout settles on its own schedule after a drag or a viewport change: wait for the state
+// about to be asserted rather than a fixed delay. The assertion after it still reports what it
+// saw if the state never comes.
+async function until(check, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated demo server');
 const browser = await chromium.launch();
@@ -58,7 +69,7 @@ try {
   await page.mouse.down();
   await page.mouse.move(cx + 60, cy, { steps: 10 });
   await page.mouse.up();
-  await page.waitForTimeout(300);
+  await until(async () => (await columnWidth()) >= startWidth + 40);
   const grown = await columnWidth();
   assert.ok(grown >= startWidth + 40, `dragging grows the column, saw ${startWidth} -> ${grown}`);
   const stored = await page.evaluate(() => window.localStorage.getItem("bmus.width.sidebar"));
@@ -66,7 +77,7 @@ try {
 
   // Under 900px the column is a row above the board with no handle.
   await page.setViewportSize({ width: 899, height: 1000 });
-  await page.waitForTimeout(300);
+  await until(async () => (await handles().count()) === 0);
   assert.equal(await handles().count(), 0, 'no resize handle below 900px');
   assert.equal(await boardColumn().count(), 0, 'no vertical column below 900px');
   const rowSwitcher = page.getByRole("button", { name: /^Select project, current project/ }).first();
@@ -76,7 +87,7 @@ try {
   // Back at 1400px the stored width survives the trip below and back.
   await page.setViewportSize({ width: 1400, height: 1000 });
   await boardColumn().waitFor();
-  await page.waitForTimeout(300);
+  await until(async () => (await handles().count()) === 1 && (await columnWidth()) === grown);
   assert.equal(await handles().count(), 1, 'the handle returns at 1400px');
   assert.equal(await columnWidth(), grown, `the stored width survives, saw ${await columnWidth()} expected ${grown}`);
 
