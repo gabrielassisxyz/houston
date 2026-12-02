@@ -328,7 +328,8 @@ try {
   assert.equal(await page.getByRole("heading", { level: 1, name: "Incidentes", exact: true }).count(), 1, "title");
   await page.getByText("Incidentes abertos da squad. Clique em uma linha para ver o detalhe sem sair do Houston.", { exact: true }).waitFor();
   await page.getByText("Trabalho · ServiceNow", { exact: true }).waitFor();
-  await waitText(page.locator("[data-work-updated]"), "Atualizado 19/11/2026, 09:11", "header update line");
+  // The line beside Atualizar dados shows the newest last_success_at across the sources (hou-0cn.24).
+  await waitText(page.locator("[data-work-updated]"), "Atualizado 19/11/2026, 09:10", "header update line");
   assert.equal(await page.locator("[data-work-header-actions]").count(), 1, "the header keeps a place for the refresh control");
   assert.equal(await filterBox().getAttribute("placeholder"), "Número, tipo, descrição, responsável...", "filter placeholder");
   assert.equal(await statusLabel().textContent(), "● Coleta completa", "complete label");

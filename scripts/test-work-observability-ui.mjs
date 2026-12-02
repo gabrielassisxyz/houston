@@ -244,7 +244,8 @@ try {
     .getByText("Erros de log, latência e monitores dos serviços configurados em PROD, na última hora de cada coleta.", { exact: true })
     .waitFor();
   await page.getByText("Trabalho · Datadog · última hora", { exact: true }).waitFor();
-  assert.equal(await page.locator("[data-work-updated]").textContent(), "Atualizado 19/11/2026, 09:11", "header update line");
+  // The line beside Atualizar dados shows the newest last_success_at across the sources (hou-0cn.24).
+  assert.equal(await page.locator("[data-work-updated]").textContent(), "Atualizado 19/11/2026, 09:10", "header update line");
   assert.equal(await filterBox().getAttribute("placeholder"), "Filtrar por nome do serviço...", "filter placeholder");
   assert.deepEqual(
     await blocks(),
