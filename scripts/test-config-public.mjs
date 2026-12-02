@@ -44,6 +44,7 @@ const PUBLIC_KEYS = [
   'githubOrgs',
   'notesServiceUrl',
   'obsidianVault',
+  'workRenewCommand',
 ];
 // Each refused token is distinctive, so finding it in a warning means the value leaked.
 const REFUSED = {
@@ -171,6 +172,7 @@ try {
     githubOrgs: ['org'],
     notesServiceUrl: 'http://127.0.0.1:3301/',
     obsidianVault: 'Work Notes',
+    workRenewCommand: 'renew-session --profile example',
     [KEY]: TOKEN,
   });
 

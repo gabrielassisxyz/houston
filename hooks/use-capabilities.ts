@@ -10,6 +10,8 @@ export interface Capabilities {
   chain: boolean;
   notes: boolean;
   obsidianVault: string | null;
+  /** The command that renews the collector's session, shown as text; `null` when unset. */
+  workRenewCommand: string | null;
 }
 
 /** The string trimmed, or `undefined` for anything else or a blank one. */
@@ -33,6 +35,7 @@ export async function fetchCapabilities(signal?: AbortSignal): Promise<Capabilit
     chain: fields?.chain === true,
     notes: fields?.notes === true,
     obsidianVault: nonBlank(fields?.obsidianVault) ?? null,
+    workRenewCommand: nonBlank(fields?.workRenewCommand) ?? null,
   };
 }
 

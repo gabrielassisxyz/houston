@@ -15,7 +15,8 @@ export function WorkTable({
   children,
 }: {
   label: string;
-  columns: readonly string[];
+  /** Header cells, usually text; Carga diária's track column draws its hour marks. */
+  columns: readonly React.ReactNode[];
   /** CSS `grid-template-columns` shared by the header and every row. */
   template: string;
   /** Width under which the table scrolls sideways, for example 1108. */
@@ -34,7 +35,7 @@ export function WorkTable({
             style={{ gridTemplateColumns: template }}
           >
             {columns.map((column, index) => (
-              <div key={column} role="columnheader" className={cn(align?.[index] === "end" && "text-right")}>
+              <div key={index} role="columnheader" className={cn(align?.[index] === "end" && "text-right")}>
                 {column}
               </div>
             ))}

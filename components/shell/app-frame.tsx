@@ -43,6 +43,7 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/work/tracker") return "/work/tracker";
   if (pathname === "/work/draft") return "/work/draft";
   if (pathname === "/work/pipeline") return "/work/pipeline";
+  if (pathname === "/work/load") return "/work/load";
   if (pathname === "/work/observability") return "/work/observability";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
@@ -274,6 +275,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         { href: "/work/tracker", label: "Work tracker", lang: true },
         { href: "/work/draft", label: "Preparar item", lang: true },
         { href: "/work/pipeline", label: "Esteira", lang: true },
+        { href: "/work/load", label: "Carga diária", lang: true },
         { href: "/work/observability", label: "Observabilidade", lang: true },
       ]
     : [];
@@ -296,6 +298,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         chain: data?.chain ?? false,
         notes: data?.notes ?? false,
         obsidianVault: data?.obsidianVault ?? null,
+        workRenewCommand: data?.workRenewCommand ?? null,
       },
       isPending: caps.isPending,
       isError: caps.isError,
@@ -307,6 +310,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       data?.chain,
       data?.notes,
       data?.obsidianVault,
+      data?.workRenewCommand,
       caps.isPending,
       caps.isError,
     ],

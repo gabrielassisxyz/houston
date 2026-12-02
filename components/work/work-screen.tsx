@@ -43,7 +43,8 @@ export function WorkScreen({ label, children }: { label: string; children: React
 /**
  * The page header: where the data comes from, when the snapshot was written
  * and the place the refresh control goes into (`actions`), then the title,
- * the lead and the filter box when the screen has one.
+ * the lead or, on a screen whose title carries its source's state, the line
+ * in its place (`meta`), and the filter box when the screen has one.
  */
 export function WorkPageHeader({
   crumb,
@@ -51,6 +52,7 @@ export function WorkPageHeader({
   actions,
   title,
   lead,
+  meta,
   filter,
 }: {
   crumb: string;
@@ -59,6 +61,7 @@ export function WorkPageHeader({
   /** Absent on a page whose own content carries the heading, as the incident detail does. */
   title?: string;
   lead?: string;
+  meta?: React.ReactNode;
   filter?: React.ReactNode;
 }) {
   const updated = formatWorkInstant(generatedAt);
@@ -79,7 +82,8 @@ export function WorkPageHeader({
         <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5">
           <div className="min-w-0 flex-[1_1_320px]">
             <h1 className="m-0 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em]">{title}</h1>
-            <p className="mt-2 mb-0 max-w-[70ch] text-[var(--text-2)] text-pretty">{lead}</p>
+            {lead !== undefined ? <p className="mt-2 mb-0 max-w-[70ch] text-[var(--text-2)] text-pretty">{lead}</p> : null}
+            {meta !== undefined && meta !== null ? <div className="mt-2.5">{meta}</div> : null}
           </div>
           {filter}
         </div>
