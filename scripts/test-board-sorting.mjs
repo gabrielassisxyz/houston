@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { capabilitiesBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { countCopies, expectOneCopy } from "./lib/copy-count.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated demo server");
@@ -81,6 +82,9 @@ try {
   await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
 
   const sort = () => page.getByLabel("Sort board cards", { exact: true });
+  // A reload once left a hidden server-rendered board beside the client-rendered one.
+  const SORT_CONTROL = 'select[aria-label="Sort board cards"]';
+  const oneSort = (when) => expectOneCopy(page, SORT_CONTROL, when);
   const card = (id) => page.locator(`[data-keyboard-bead-id="${id}"]`);
   const column = (name) => page.getByText(name, { exact: true }).locator("xpath=ancestor::section[1]");
   const readyIds = () => column("Ready").locator("article").evaluateAll((cards) => cards.map((card) => card.dataset.keyboardBeadId));
@@ -106,7 +110,9 @@ try {
       localStorage.setItem("bmus.board", JSON.stringify({ sortMode: "obsolete" }));
     }
   });
+  await countCopies(page, [SORT_CONTROL]);
   await page.goto(`${base}/p/demo`);
+  await oneSort("first load");
   await page.getByRole("heading", { name: "Board", exact: true }).waitFor();
   await card("manual-a").waitFor();
   assert.equal(await sort().inputValue(), "manual", "unknown saved mode falls back to manual");
@@ -115,6 +121,7 @@ try {
   await sort().selectOption("priority");
   await expectReady(["p0-old", "p1-new", "a-tie", "z-tie", "p2-new", "moving", "manual-a", "manual-z"], "priority sorts ascending, then most-recent update, then ID for exact ties");
   await page.reload();
+  await oneSort("reload with a saved sort mode");
   await sort().waitFor();
   await card("p0-old").waitFor();
   assert.equal(await sort().inputValue(), "priority", "selected sort mode survives reload");
@@ -133,6 +140,7 @@ try {
   const unlock = await context.request.put(`${base}/api/viewer-mode`, { data: { readOnly: false } });
   assert.equal(unlock.status(), 200, "isolated demo can be unlocked for mutation assertions");
   await page.reload();
+  await oneSort("reload after editing is enabled");
   await sort().waitFor();
   await sort().selectOption("priority");
   const priorityInternalWrites = writes.length;
@@ -149,6 +157,7 @@ try {
   // Restore the fixture card to Ready and test the other automatic mode separately.
   beads.find((candidate) => candidate.id === "moving").status = "open";
   await page.reload();
+  await oneSort("second reload while editing");
   await sort().waitFor();
   await sort().selectOption("updated");
   const updatedInternalWrites = writes.length;
@@ -164,6 +173,7 @@ try {
   // Returning to Manual exposes the preserved saved ordering and is the sole mode that persists an in-column reorder.
   beads.find((candidate) => candidate.id === "moving").status = "open";
   await page.reload();
+  await oneSort("third reload while editing");
   await sort().waitFor();
   await sort().selectOption("manual");
   await expectReady(["manual-a", "manual-z", "p0-old", "z-tie", "a-tie", "p1-new", "p2-new", "moving"], "manual order remains intact after changing automatic modes");
