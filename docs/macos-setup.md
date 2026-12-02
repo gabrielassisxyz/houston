@@ -213,6 +213,36 @@ saves. To replace the token, run the same steps again and give the collector the
 `PUT /api/config` that names `workDashboardToken`, with any value including `null`, answers
 `400` with the code `server_only_key` and changes nothing.
 
+## Session renewal command
+
+When the collector's session expires, the Carga diária screen (`/work/load`) shows a banner over
+the last load it collected. `workRenewCommand` is the command that renews that session, and the
+banner shows it as `Renove no terminal: <command>`. Houston never runs it: it is display text,
+and a public key, so `GET /api/config` and the capabilities answer both carry it. Without it the
+banner says `Renove a sessão fora do Houston.` and shows no command. Settings has no field for
+it.
+
+### Command rules
+
+The command is a string of at most 200 characters once surrounding whitespace is trimmed, and the
+trimmed value is what is stored. A control character anywhere in it, a line break or a tab at
+either end included, is refused, and so is a blank string. An invalid value on disk is ignored at
+startup with a warning; an invalid value in `PUT /api/config` is refused with `invalid_config`.
+
+### Set and clear the command
+
+While Houston runs, send only `workRenewCommand` to the config route:
+
+```bash
+curl -X PUT http://127.0.0.1:3300/api/config \
+  -H 'Content-Type: application/json' \
+  -d '{"workRenewCommand": "renew-session --profile example"}'
+```
+
+Clear it with an empty string (`""`), which removes it like `null` does. Or stop the service and
+edit the file, as the work-dashboard section above says: `launchctl bootout`, edit the existing
+JSON object without replacing the other fields, `launchctl bootstrap`.
+
 ## Chain: stories, tickets and the delivery pipeline
 
 Houston ties a bead to the work-tracker story or ticket its `external_ref` names, to the epic it

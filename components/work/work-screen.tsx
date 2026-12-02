@@ -43,21 +43,25 @@ export function WorkScreen({ label, children }: { label: string; children: React
 /**
  * The page header: where the data comes from, the refresh control with its
  * line (every screen that uses this header has it) and any other `actions`,
- * then the title, the lead and the filter box when the screen has one.
+ * then the title, the lead or, on a screen whose title carries its source's
+ * state, the line in its place (`meta`), and the filter box when the screen has one.
  */
 export function WorkPageHeader({
   crumb,
   actions,
   title,
   lead,
+  meta,
   filter,
 }: {
   crumb: string;
   /** Unused: the line beside the refresh control reads the snapshot itself. Kept for the screens that still pass it. */
   generatedAt?: string | null;
   actions?: React.ReactNode;
-  title: string;
-  lead: string;
+  /** Absent on a page whose own content carries the heading, as the incident detail does. */
+  title?: string;
+  lead?: string;
+  meta?: React.ReactNode;
   filter?: React.ReactNode;
 }) {
   return (
@@ -69,13 +73,16 @@ export function WorkPageHeader({
           {actions}
         </div>
       </div>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5">
-        <div className="min-w-0 flex-[1_1_320px]">
-          <h1 className="m-0 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em]">{title}</h1>
-          <p className="mt-2 mb-0 max-w-[70ch] text-[var(--text-2)] text-pretty">{lead}</p>
+      {title !== undefined ? (
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5">
+          <div className="min-w-0 flex-[1_1_320px]">
+            <h1 className="m-0 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em]">{title}</h1>
+            {lead !== undefined ? <p className="mt-2 mb-0 max-w-[70ch] text-[var(--text-2)] text-pretty">{lead}</p> : null}
+            {meta !== undefined && meta !== null ? <div className="mt-2.5">{meta}</div> : null}
+          </div>
+          {filter}
         </div>
-        {filter}
-      </div>
+      ) : null}
     </header>
   );
 }

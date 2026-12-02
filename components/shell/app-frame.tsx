@@ -38,7 +38,13 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/all" || pathname.startsWith("/p/")) return "/all";
   if (pathname === "/sprints" || pathname.startsWith("/sprints/")) return "/sprints";
   if (pathname === "/work/incidents" || pathname.startsWith("/work/incidents/")) return "/work/incidents";
+  if (pathname === "/work/approvals") return "/work/approvals";
+  if (pathname === "/work/changes") return "/work/changes";
+  if (pathname === "/work/tracker") return "/work/tracker";
   if (pathname === "/work/draft") return "/work/draft";
+  if (pathname === "/work/pipeline") return "/work/pipeline";
+  if (pathname === "/work/load") return "/work/load";
+  if (pathname === "/work/observability") return "/work/observability";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
   return null;
@@ -254,7 +260,23 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           lang: true,
           count: <WorkEntryCount sourceKey="incidents" testId="frame-count-incidents" />,
         },
+        {
+          href: "/work/approvals",
+          label: "Aprovações",
+          lang: true,
+          count: <WorkEntryCount sourceKey="approvals" testId="frame-count-approvals" />,
+        },
+        {
+          href: "/work/changes",
+          label: "CHGs",
+          lang: true,
+          count: <WorkEntryCount sourceKey="changes" testId="frame-count-changes" />,
+        },
+        { href: "/work/tracker", label: "Work tracker", lang: true },
         { href: "/work/draft", label: "Preparar item", lang: true },
+        { href: "/work/pipeline", label: "Esteira", lang: true },
+        { href: "/work/load", label: "Carga diária", lang: true },
+        { href: "/work/observability", label: "Observabilidade", lang: true },
       ]
     : [];
 
@@ -276,6 +298,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         chain: data?.chain ?? false,
         notes: data?.notes ?? false,
         obsidianVault: data?.obsidianVault ?? null,
+        workRenewCommand: data?.workRenewCommand ?? null,
       },
       isPending: caps.isPending,
       isError: caps.isError,
@@ -287,6 +310,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
       data?.chain,
       data?.notes,
       data?.obsidianVault,
+      data?.workRenewCommand,
       caps.isPending,
       caps.isError,
     ],

@@ -37,6 +37,7 @@ const INITIAL_CAPS: Capabilities = {
   chain: false,
   notes: false,
   obsidianVault: null,
+  workRenewCommand: null,
 };
 
 const INITIAL_VALUE: FrameCapabilitiesValue = {
