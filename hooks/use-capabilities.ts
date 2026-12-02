@@ -4,6 +4,8 @@ import { api } from "@/lib/api-client";
 
 export interface Capabilities {
   work: boolean;
+  /** Absent reads as off: the frame's provider builds its own value field by field. */
+  collect: boolean;
   humanActor: string;
   chain: boolean;
   notes: boolean;
@@ -26,6 +28,7 @@ export async function fetchCapabilities(signal?: AbortSignal): Promise<Capabilit
   const fields = body as Partial<Record<keyof Capabilities, unknown>> | null;
   return {
     work: fields?.work === true,
+    collect: fields?.collect === true,
     humanActor: nonBlank(fields?.humanActor) ?? "you",
     chain: fields?.chain === true,
     notes: fields?.notes === true,

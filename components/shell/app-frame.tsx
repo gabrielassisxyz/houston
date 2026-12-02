@@ -231,7 +231,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   return (
     <FrameCapabilitiesProvider
-      value={{ caps: { work: data?.work ?? false, humanActor: actor, chain: data?.chain ?? false, notes: data?.notes ?? false, obsidianVault: data?.obsidianVault ?? null }, isPending: caps.isPending, isError: caps.isError }}
+      value={{ caps: { work: data?.work ?? false, collect: data?.collect ?? false, humanActor: actor, chain: data?.chain ?? false, notes: data?.notes ?? false, obsidianVault: data?.obsidianVault ?? null }, isPending: caps.isPending, isError: caps.isError }}
     >
       <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
         <ReadOnlyBanner />

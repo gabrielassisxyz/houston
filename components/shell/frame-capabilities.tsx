@@ -32,6 +32,7 @@ export function FrameCapabilitiesProvider({
 
 const INITIAL_CAPS: Capabilities = {
   work: false,
+  collect: false,
   humanActor: "you",
   chain: false,
   notes: false,

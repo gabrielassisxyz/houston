@@ -158,6 +158,7 @@ export const ALL_BEADS_STREAM_URL = "/api/all/beads/stream";
 
 export interface CapabilitiesResponse {
   work: boolean;
+  collect: boolean;
   humanActor: string;
   chain: boolean;
   notes: boolean;
