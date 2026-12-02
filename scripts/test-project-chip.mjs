@@ -174,8 +174,8 @@ try {
   untaggedText.kid = await row("ab-kid").innerText();
   assert.equal(await page.locator("[data-project-chip]").count(), 0, "epics render no chip");
   const expected = {
-    card: "ab-1\nMedium\nTask ab-1\nTask\n?\nUnassigned",
-    list: "ab-1\nTask ab-1\nMedium\n?\nUnassigned",
+    card: "ab-1\nMedium\nTask ab-1\nTask\nno size\n?\nUnassigned",
+    list: "ab-1\nTask ab-1\nno size\nMedium\n?\nUnassigned",
     epic: "ab-epic\nOpen\nMedium\nEpic ab-epic\n0%\n0/1 done\nDetails",
     kid: "ab-kid\nTask ab-kid\nMedium\n?",
   };
