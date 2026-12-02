@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useWorkSnapshot } from "@/hooks/use-work-snapshot";
-import { describeOvernightLoad, type OvernightLoadGlyphTone } from "@/lib/work-series";
+import { describeOvernightLoad, type OvernightLoadGlyphTone } from "@/lib/work-overnight";
 import { WORK_DASH } from "@/lib/work-status";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +34,7 @@ const TONE_CLASS: Record<OvernightLoadGlyphTone, string> = {
 
 /**
  * The Madrugada frame entry's count slot: shows the glyph for today's daily
- * load (`✓`, `⊘`, `!`, `✕`, or `—`), worded from `lib/work-load.ts` through
+ * load (`✓`, `!`, `⊘`, or `—`), worded from `lib/work-load.ts` through
  * `describeOvernightLoad`. Mounted only while `work` is on, sharing the
  * frame's single `useWorkSnapshot` query without adding a request of its own.
  */

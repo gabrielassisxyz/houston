@@ -5,17 +5,16 @@ import { useRouter } from "next/navigation";
 import { useWorkSnapshot } from "@/hooks/use-work-snapshot";
 import { incidentTypeLabel } from "@/lib/work-filter";
 import {
-  SERIES_COLUMNS,
-  SERIES_GROUPS,
   buildOvernightServicesView,
   describeOvernightLoad,
   formatOvernightHeaderDate,
+  formatOvernightPriority,
   selectNewIncidents,
   type OvernightLoadCardBg,
   type OvernightLoadView,
   type OvernightServicesView,
-  type SeriesHourMark,
-} from "@/lib/work-series";
+} from "@/lib/work-overnight";
+import { SERIES_COLUMNS, SERIES_GROUPS, type SeriesHourMark } from "@/lib/work-series";
 import type { SummaryIncidentRecord } from "@/lib/work-summary";
 import { cn } from "@/lib/utils";
 import { incidentDetailHref } from "./incident-links";
@@ -49,7 +48,6 @@ const getServerNow = (): Date | null => null;
 
 const CARD_BADGE_BG: Record<OvernightLoadCardBg, string> = {
   brand: "bg-[var(--brand)]",
-  text: "bg-[var(--text)]",
   alert: "bg-[var(--alert)]",
   muted: "bg-[var(--text-3)]",
 };
@@ -90,7 +88,7 @@ function NewIncidentsSection({
                 type="button"
                 data-overnight-incident={record.key}
                 onClick={() => onOpen(record.key)}
-                className="grid w-full cursor-pointer grid-cols-[104px_minmax(0,1fr)_110px_96px_110px_148px] items-baseline gap-4 border-0 border-t border-border bg-transparent py-2.5 text-left text-[13.5px] text-[var(--text)] transition-colors hover:text-[var(--brand-2)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand)]"
+                className="grid w-full cursor-pointer grid-cols-[104px_minmax(0,1fr)_110px_56px_110px_148px] items-baseline gap-4 border-0 border-t border-border bg-transparent py-2.5 text-left text-[13.5px] text-[var(--text)] transition-colors hover:text-[var(--brand-2)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand)]"
               >
                 <span data-col="number" className="font-mono text-[12px] tabular-nums">
                   {record.number}
@@ -102,7 +100,7 @@ function NewIncidentsSection({
                   {secondary}
                 </span>
                 <span data-col="priority" className="truncate">
-                  {orDash(record.priority)}
+                  {formatOvernightPriority(record.priority)}
                 </span>
                 <span data-col="assignee" className="truncate text-[var(--text-2)]">
                   {orDash(record.assignee)}
@@ -185,11 +183,7 @@ function DailyLoadSection({ view }: { view: OvernightLoadView }) {
               className="flex flex-col px-4 py-[13px] text-[var(--text-2)]"
             >
               <span className="flex h-[34px] items-start gap-2">
-                <span
-                  data-load-previous-glyph
-                  aria-hidden="true"
-                  className={cn("font-mono", day.glyphAlert && "text-[var(--alert)]")}
-                >
+                <span data-load-previous-glyph aria-hidden="true" className="font-mono">
                   {day.glyph}
                 </span>
                 <span data-load-previous-label>{day.label}</span>

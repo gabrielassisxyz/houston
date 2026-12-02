@@ -1,4 +1,5 @@
-// Pure tests for Madrugada (lib/work-series.ts), without a build.
+// Pure tests for Madrugada (lib/work-series.ts and lib/work-overnight.ts),
+// without a build.
 //
 // Runs with TZ=Asia/Tokyo so any date, night-band or hour-mark calculation
 // that reads the machine's timezone instead of America/Sao_Paulo fails.
@@ -10,15 +11,16 @@
 // - Series cell rendering: full series, nulls splitting segments (no bridging),
 //   trailing nulls, isolated single points around nulls, one value, empty/all-null,
 //   all-zero (no peak), absent metric
-// - Services view modes: complete series, absent/not_collected fallback to
-//   logs + APM with dashes in CloudWatch, partial series with note, failed
-//   series holding historical records vs failed empty falling back under error
-//   note, confirmed empty series, historical snapshot overlay
+// - Services view modes: complete series, repeated service marking series or
+//   fallback source incomplete, absent/not_collected fallback to logs + APM
+//   with dashes in CloudWatch, partial series with note, failed series holding
+//   historical records vs failed empty falling back under error note, confirmed
+//   empty series, historical snapshot overlay (series and fallback)
 // - Overnight daily load: all five DayStatus values, yesterday summary after
-//   midnight, auth_expired ("Madrugada indisponível"), today excluded from
-//   previous 4 days, not_collected, historical snapshot
-// - New incidents selection: available comparison, unavailable, non-complete,
-//   historical snapshot
+//   midnight, auth_expired ("Madrugada indisponível"), error, not_collected,
+//   today excluded from previous 4 days, previous-day glyphs independent of
+//   deployment state names, historical snapshot
+// - New incidents selection and compact priority code formatting
 //
 // Run with: node scripts/test-work-series.mjs
 process.env.TZ = "Asia/Tokyo";
@@ -53,20 +55,24 @@ const {
   SERIES_TIME_ZONE,
   SERIES_VIEWBOX_WIDTH,
   buildFallbackCell,
-  buildOvernightServicesView,
   buildSeriesCell,
   computeHourMarks,
   computeNightBands,
+  formatSeriesValue,
+} = load("work-series");
+const {
+  buildOvernightServicesView,
   describeOvernightLoad,
   formatOvernightHeaderDate,
   formatOvernightLoadDayLabel,
-  formatSeriesValue,
+  formatOvernightPriority,
   selectNewIncidents,
-} = load("work-series");
+} = load("work-overnight");
 const { readSnapshotDocument } = load("snapshot-format");
 const { summarizeSnapshot } = load("work-summary");
 
 const DASH = "—";
+const EN_DASH = "–";
 const SETTINGS = { serviceNowHost: "example.com", githubOrgs: ["org"] };
 const SAMPLE_DOC = JSON.parse(fs.readFileSync(new URL("./fixtures/snapshot-full.json", import.meta.url), "utf8"));
 const MORNING = new Date("2026-11-19T09:13:00-03:00");
@@ -79,7 +85,7 @@ function summaryFrom(doc) {
   return summarizeSnapshot(parsed.snapshot, SETTINGS);
 }
 
-// --- 1. Timezone pinning ---
+// --- 1. Timezone pinning and compact priority code ---
 assert.equal(SERIES_TIME_ZONE, "America/Sao_Paulo", "series module pins America/Sao_Paulo");
 assert.equal(new Date("2026-11-19T16:30:00Z").getDate(), 20, "process runs in Asia/Tokyo (next calendar day)");
 assert.equal(
@@ -89,6 +95,11 @@ assert.equal(
 );
 assert.equal(formatOvernightLoadDayLabel("2026-11-18"), "qua 18/11", "previous day label in pt-BR");
 assert.equal(formatOvernightLoadDayLabel("2026-11-14"), "sáb 14/11", "Saturday label in pt-BR");
+assert.equal(formatOvernightPriority("P3 (Moderada)"), "P3", "priority code drops description text");
+assert.equal(formatOvernightPriority("2 - High"), "2", "numeric priority keeps leading code");
+assert.equal(formatOvernightPriority("P1"), "P1", "single-token priority kept as-is");
+assert.equal(formatOvernightPriority("   "), DASH, "blank priority renders as dash");
+assert.equal(formatOvernightPriority(undefined), DASH, "missing priority renders as dash");
 
 // --- 2. Number formatting ---
 assert.equal(formatSeriesValue(293), "293");
@@ -112,7 +123,7 @@ assert.equal(formatSeriesValue(Number.NaN), DASH);
 }
 {
   // Window ending strictly inside the night band (03:00 São Paulo):
-  // [yesterday 03:00..06:00] and [today 00:00..03:00] -> TWO stretches!
+  // [yesterday 03:00..06:00] and [today 00:00..03:00] -> TWO stretches.
   const bands = computeNightBands("2026-11-19T03:00:00-03:00");
   assert.equal(bands.length, 2, "window ending inside night band shades two stretches");
   assert.deepEqual(
@@ -125,7 +136,7 @@ assert.equal(formatSeriesValue(Number.NaN), DASH);
   );
 }
 {
-  // UTC instant 05:30Z = 02:30 in São Paulo (inside night band!)
+  // UTC instant 05:30Z = 02:30 in São Paulo (inside night band).
   const bands = computeNightBands("2026-11-19T05:30:00Z");
   assert.equal(bands.length, 2, "UTC instant inside São Paulo night band shades two stretches");
   assert.equal(bands[0].startPercent, 0);
@@ -307,6 +318,29 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(view.hourMarks.length, 3);
 }
 {
+  // Repeated service in a shaped series source keeps first record and marks the source incomplete.
+  const snap = summaryFrom(SAMPLE_DOC);
+  const repeatedSeries = {
+    ...snap.sources.series,
+    records: [
+      snap.sources.series.records[0],
+      { service: "service-a", metrics: { log_errors: [999] } },
+    ],
+  };
+  const view = buildOvernightServicesView({
+    series: repeatedSeries,
+    logs: snap.sources.observability_logs,
+    apm: snap.sources.observability_apm,
+    monitors: snap.sources.observability_monitors,
+  });
+  assert.equal(view.mode, "series");
+  assert.equal(view.status.isComplete, false, "repeated service makes series source incomplete");
+  assert.equal(view.status.state, "dropped");
+  assert.ok(view.status.note?.includes("1 registro(s) inválido(s) descartado(s)"));
+  assert.equal(view.rows.length, 1);
+  assert.equal(view.rows[0].cells.log_errors.current, "12", "first record wins on repeat");
+}
+{
   // Absent series -> fallback to logs + APM, dashes in CloudWatch, no line, no peak
   const doc = structuredClone(SAMPLE_DOC);
   delete doc.sources.series;
@@ -336,6 +370,34 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(view.rows[1].cells.latency_p95_ms.current, DASH);
   assert.equal(view.rows[1].cells.requests.current, DASH);
   assert.equal(view.rows[1].cells.errors_5xx.current, DASH);
+}
+{
+  // Repeated service in fallback logs keeps first record and marks logs incomplete (via joinObservabilitySources).
+  const doc = structuredClone(SAMPLE_DOC);
+  delete doc.sources.series;
+  const snap = summaryFrom(doc);
+  const repeatedLogs = {
+    ...snap.sources.observability_logs,
+    error: "Synthetic duplicate warning",
+    records: [
+      { service: "service-a", errors_last_hour: 12 },
+      { service: "service-a", errors_last_hour: 999 },
+    ],
+  };
+  const view = buildOvernightServicesView({
+    series: snap.sources.series,
+    logs: repeatedLogs,
+    apm: snap.sources.observability_apm,
+    monitors: snap.sources.observability_monitors,
+  });
+  assert.equal(view.mode, "fallback");
+  assert.equal(view.rows[0].cells.log_errors.current, "12", "first log record wins on repeat");
+  assert.equal(
+    view.rows[0].cells.log_errors.historical,
+    true,
+    "repeated log service makes logs partial_historical when error + last_success_at exist",
+  );
+  assert.equal(view.rows[0].cells.latency_p95_ms.historical, false, "complete APM stays non-historical");
 }
 {
   // Partial series draws the services it has under Table A's partial note
@@ -410,6 +472,41 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(view.empty?.title, "Nenhum registro nesta coleta");
   assert.ok(view.empty?.body.includes("zero confirmado"));
 }
+{
+  // Historical snapshot overlay over services (both series mode and fallback mode)
+  const snap = summaryFrom(SAMPLE_DOC);
+  const histSeries = buildOvernightServicesView(
+    {
+      series: snap.sources.series,
+      logs: snap.sources.observability_logs,
+      apm: snap.sources.observability_apm,
+      monitors: snap.sources.observability_monitors,
+    },
+    { historical: true },
+  );
+  assert.equal(histSeries.mode, "series");
+  assert.equal(histSeries.status.state, "historical", "historical overlay marks collected series historical");
+  assert.equal(histSeries.status.glyph, "◌");
+  assert.equal(histSeries.rows[0].cells.log_errors.historical, true, "series cells marked historical");
+  assert.equal(histSeries.rows[0].cells.requests.historical, true);
+
+  const noSeriesDoc = structuredClone(SAMPLE_DOC);
+  delete noSeriesDoc.sources.series;
+  const noSeriesSnap = summaryFrom(noSeriesDoc);
+  const histFallback = buildOvernightServicesView(
+    {
+      series: noSeriesSnap.sources.series,
+      logs: noSeriesSnap.sources.observability_logs,
+      apm: noSeriesSnap.sources.observability_apm,
+      monitors: noSeriesSnap.sources.observability_monitors,
+    },
+    { historical: true },
+  );
+  assert.equal(histFallback.mode, "fallback");
+  assert.equal(histFallback.status.state, "not_collected", "not_collected series stays not_collected under historical overlay");
+  assert.equal(histFallback.rows[0].cells.log_errors.historical, true, "fallback log cells marked historical");
+  assert.equal(histFallback.rows[0].cells.latency_p95_ms.historical, true, "fallback APM cells marked historical");
+}
 
 // --- 7. describeOvernightLoad ---
 {
@@ -435,13 +532,19 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(view.previous[0].duration, "50 min 0 s");
 }
 {
-  // All five day statuses
+  // All five day statuses follow prototype glyph set and Table F verdicts
   const expected = {
-    ok: { frameGlyph: "✓", frameTone: "text", cardBg: "brand", verdict: "Rodou no horário" },
-    late: { frameGlyph: "!", frameTone: "text", cardBg: "text", verdict: "Rodou atrasada" },
-    failed: { frameGlyph: "✕", frameTone: "alert", cardBg: "alert", verdict: "Falhou" },
-    not_run: { frameGlyph: "!", frameTone: "alert", cardBg: "alert", verdict: "Não rodou" },
-    not_expected: { frameGlyph: DASH, frameTone: "muted", cardBg: "muted", verdict: "Sem carga esperada" },
+    ok: { frameGlyph: "✓", frameTone: "text", cardGlyph: "✓", cardBg: "brand", verdict: "Rodou no horário" },
+    late: { frameGlyph: "!", frameTone: "text", cardGlyph: "!", cardBg: "alert", verdict: "Rodou atrasada" },
+    failed: { frameGlyph: "!", frameTone: "alert", cardGlyph: "!", cardBg: "alert", verdict: "Falhou" },
+    not_run: { frameGlyph: "!", frameTone: "alert", cardGlyph: "!", cardBg: "alert", verdict: "Não rodou" },
+    not_expected: {
+      frameGlyph: DASH,
+      frameTone: "muted",
+      cardGlyph: EN_DASH,
+      cardBg: "muted",
+      verdict: "Sem carga esperada",
+    },
   };
   for (const [dayStatus, spec] of Object.entries(expected)) {
     const doc = structuredClone(SAMPLE_DOC);
@@ -451,9 +554,26 @@ const END_AT = "2026-11-19T09:00:00-03:00";
     assert.equal(today.available, true, `${dayStatus}: available`);
     assert.equal(today.frameGlyph, spec.frameGlyph, `${dayStatus}: frameGlyph`);
     assert.equal(today.frameTone, spec.frameTone, `${dayStatus}: frameTone`);
+    assert.equal(today.cardGlyph, spec.cardGlyph, `${dayStatus}: cardGlyph`);
     assert.equal(today.cardBg, spec.cardBg, `${dayStatus}: cardBg`);
     assert.equal(today.label, `Carga diária: ${spec.verdict}`, `${dayStatus}: label`);
   }
+}
+{
+  // Previous days draw ✓ as the prototype does, never branching on deployment-specific state strings
+  const doc = structuredClone(SAMPLE_DOC);
+  doc.sources.daily_load.days = [
+    { date: "2026-11-18", started_at: "2026-11-18T07:25:00-03:00", finished_at: "2026-11-18T08:11:37-03:00", state: "FAILED" },
+    { date: "2026-11-17", started_at: "2026-11-17T03:25:00-03:00", finished_at: "2026-11-17T04:08:59-03:00", state: "CUSTOM_STATE" },
+    { date: "2026-11-14", started_at: "2026-11-14T03:18:00-03:00", finished_at: "2026-11-14T04:00:59-03:00" },
+  ];
+  const snap = summaryFrom(doc);
+  const view = describeOvernightLoad(snap.sources.daily_load, MORNING);
+  assert.deepEqual(
+    view.previous.map((d) => d.glyph),
+    ["✓", "✓", "✓"],
+    "previous day glyph follows prototype without matching deployment-specific run state names",
+  );
 }
 {
   // Tokyo next day is still 19/11 in São Paulo -> still available
@@ -467,6 +587,41 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(stale.today.start, DASH);
   assert.equal(stale.today.end, DASH);
   assert.equal(stale.today.duration, DASH);
+}
+{
+  // not_collected daily load (null source and explicit not_collected source)
+  for (const src of [null, { ...summaryFrom(SAMPLE_DOC).sources.daily_load, status: "not_collected", complete: false }]) {
+    const view = describeOvernightLoad(src, MORNING);
+    assert.equal(view.status.state, "not_collected");
+    assert.equal(view.today.available, false);
+    assert.equal(view.today.frameGlyph, DASH, "not_collected frame glyph is em dash");
+    assert.equal(view.today.frameTone, "muted");
+    assert.equal(view.today.cardGlyph, EN_DASH, "not_collected card glyph is en dash per prototype");
+    assert.equal(view.today.cardBg, "muted");
+    assert.equal(view.today.label, "Carga diária: Não coletado");
+    assert.equal(view.today.start, DASH);
+    assert.equal(view.today.end, DASH);
+    assert.equal(view.today.duration, DASH);
+  }
+}
+{
+  // error daily load -> unavailable with prototype's ⊘ (frame) and ! (card)
+  const doc = structuredClone(SAMPLE_DOC);
+  doc.sources.daily_load.status = "error";
+  doc.sources.daily_load.complete = false;
+  doc.sources.daily_load.error = "Synthetic AWS error";
+  const snap = summaryFrom(doc);
+  const view = describeOvernightLoad(snap.sources.daily_load, MORNING);
+  assert.equal(view.status.state, "error");
+  assert.equal(view.today.available, false);
+  assert.equal(view.today.frameGlyph, "⊘", "error frame glyph matches prototype ⊘");
+  assert.equal(view.today.frameTone, "alert");
+  assert.equal(view.today.cardGlyph, "!");
+  assert.equal(view.today.cardBg, "alert");
+  assert.equal(view.today.label, "Carga diária: Erro na coleta");
+  assert.equal(view.today.start, DASH);
+  assert.equal(view.today.end, DASH);
+  assert.equal(view.today.duration, DASH);
 }
 {
   // auth_expired ("Madrugada indisponível") with 5 prior days -> today unavailable, 4 previous kept
@@ -503,6 +658,7 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(view.status.state, "historical");
   assert.equal(view.today.available, false);
   assert.equal(view.today.frameGlyph, "⊘");
+  assert.equal(view.today.cardGlyph, "!");
 }
 
 // --- 8. selectNewIncidents ---
@@ -533,5 +689,5 @@ const END_AT = "2026-11-19T09:00:00-03:00";
 }
 
 console.log(
-  "PASS work-series: night bands across midnight, hour marks from end_at, nulls/one/none cells, fallback and series states, overnight load and new incidents",
+  "PASS work-series: night bands across midnight, hour marks from end_at, nulls/one/none cells, repeated-service incompleteness, fallback and historical services, overnight load (all statuses, error, not_collected) and new incidents",
 );
