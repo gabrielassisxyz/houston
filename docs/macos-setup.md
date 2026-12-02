@@ -352,6 +352,33 @@ Uninstalling the backup agent is `launchctl bootout gui/$(id -u)/houston.notes-b
 removing `~/Library/LaunchAgents/houston.notes-backup.plist`; the copies already in the folder
 are plain files and stay.
 
+## Sprints file
+
+Houston stores sprint records in `$XDG_CONFIG_HOME/houston/sprints.json` (default
+`~/.config/houston/sprints.json`), using format version 2 so that a sprint's `capacity` may be
+`null` (no limit) as well as a whole number.
+
+The reader accepts both version 1 and version 2 files. On the first write to a version 1 file,
+Houston saves an exact copy of the old file beside it as `sprints.v1.json` (mode `0600`) before
+replacing `sprints.json` with version 2. An existing `sprints.v1.json` is never overwritten, and
+no backup is created when starting from a missing file or a file already at version 2.
+
+### Reverting to an older build
+
+An older build of Houston cannot read a version 2 `sprints.json`. To go back to one, stop the
+service, copy `sprints.v1.json` over `sprints.json`, remove the backup, and start the service
+again:
+
+```bash
+launchctl bootout "gui/$(id -u)/houston.hub"
+cfg="${XDG_CONFIG_HOME:-$HOME/.config}/houston"
+cp "$cfg/sprints.v1.json" "$cfg/sprints.json"
+rm "$cfg/sprints.v1.json"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/houston.hub.plist"
+```
+
+Sprints created or edited after the upgrade to version 2 are not in `sprints.v1.json`.
+
 ## Updating
 
 Run [scripts/update.sh](../scripts/update.sh) from the checkout, or by its absolute path:
