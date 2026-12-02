@@ -304,6 +304,7 @@ try {
   assert.equal(await sidebar().count(), 1, "sidebar mounted on /");
   assert.equal(Math.round((await sidebar().boundingBox()).width), 232, "sidebar is 232px");
   assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible span:has-text("»")').count(), 0, "no rail expand on /");
+  await page.getByRole("link", { name: "Busca", exact: true }).first().waitFor();
   for (const name of ["Início", "Madrugada", "Tarefas", "Sprints", "Busca"]) {
     assert.equal(await page.getByRole("link", { name, exact: true }).count() >= 1, true, `frame has ${name}`);
   }
@@ -392,6 +393,8 @@ try {
     assert.equal(await anySidebar().count(), 0, `no sidebar at ${width}`);
     const nav = stripNav();
     await nav.waitFor();
+    // "Busca" joins the strip only once the capabilities answer (notes on) has arrived.
+    await nav.getByRole("link", { name: "Busca", exact: true }).waitFor();
     for (const name of ["Início", "Madrugada", "Tarefas", "Sprints", "Busca"]) {
       assert.equal(await nav.getByRole("link", { name, exact: true }).count(), 1, `${name} in the strip at ${width}`);
     }
