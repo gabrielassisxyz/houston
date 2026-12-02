@@ -26,6 +26,7 @@ const {
   checkPipelineRepo,
   checkTicketNumber,
   checkObsidianVault,
+  checkWorkDashboardToken,
 } = load('config-values');
 
 function accepts(result, expectedValue, label) {
@@ -130,4 +131,29 @@ refuses(checkObsidianVault(42), 'numeric vault name');
 refuses(checkObsidianVault(null), 'null vault name');
 refuses(checkObsidianVault(['Work']), 'vault name in a list');
 
-console.log('PASS (unit): config value validators accept and refuse every rule');
+// workDashboardToken: accepted at both lengths and both ends of the range.
+accepts(checkWorkDashboardToken('a'.repeat(16)), 'a'.repeat(16), '16-character token');
+accepts(checkWorkDashboardToken('a'.repeat(256)), 'a'.repeat(256), '256-character token');
+accepts(checkWorkDashboardToken(`!${'x'.repeat(14)}~`), `!${'x'.repeat(14)}~`, 'token from ! to ~');
+
+// workDashboardToken: refused per rule, and no reason quotes the value.
+function refusesToken(value, label) {
+  const result = checkWorkDashboardToken(value);
+  refuses(result, label);
+  if (typeof value === 'string' && value.trim() !== '') {
+    assert.ok(!result.reason.includes(value.trim()), `${label}: the reason does not quote the value`);
+  }
+}
+refusesToken('t'.repeat(15), '15-character token');
+refusesToken('t'.repeat(257), '257-character token');
+refusesToken(`token-with a-space-${'t'.repeat(8)}`, 'token holding a space');
+refusesToken(` ${'t'.repeat(20)}`, 'token with a leading space');
+refusesToken(`${'t'.repeat(20)}\t`, 'token ending in a tab');
+refusesToken(`${'t'.repeat(20)}\n`, 'token ending in a newline');
+refusesToken(`${'t'.repeat(10)}\x7f${'t'.repeat(10)}`, 'token holding a DEL');
+refusesToken(`${'t'.repeat(10)}é${'t'.repeat(10)}`, 'token outside ASCII');
+refusesToken('', 'empty token');
+refusesToken(1234567890123456, 'numeric token');
+refusesToken(null, 'null token');
+
+console.log('PASS (unit): config value validators accept and refuse every rule, the collection token included');
