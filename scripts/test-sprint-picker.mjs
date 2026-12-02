@@ -287,8 +287,11 @@ async function fixtureHalf() {
   await confirmButton().click();
   await eventually(() => state.held.length === 2, "one write per project goes out first");
   assert.deepEqual(state.held.map((h) => `${h.write.projectId}/${h.write.own}`).sort(), ["alpha/a-1", "beta/a-1"]);
+  await page.waitForTimeout(300);
   assert.equal(state.writes.length, 2, "the second bead of a project waits for the first to be answered");
   assert.equal(await confirmButton().isDisabled(), true, "no second confirmation while adding");
+  // Answered one at a time. A write held while another of its project is still out is counted
+  // in tooMany by the fixture, so the order below needs no timing to be checked.
   for (let answered = 0; answered < 7; answered += 1) {
     await eventually(() => state.held.length > 0, `write ${answered + 1} of 7 is waiting to be answered`);
     const done = release();
@@ -314,6 +317,7 @@ async function fixtureHalf() {
   step = "the listing afterwards";
   await sprintRow("Plan A").getByText("7 beads").waitFor();
   await sprintRow("Plan A").getByText("2 / 20 points").waitFor();
+  await page.waitForTimeout(400);
   assert.equal(state.listReads, readsBefore + 1, "the merged list was read again exactly once");
   await context.close();
 
