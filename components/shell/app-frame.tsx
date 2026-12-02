@@ -8,6 +8,7 @@ import { Icon } from "@/components/icons";
 import { BuildBadge } from "@/components/build-badge";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { FrameCapabilitiesProvider } from "@/components/shell/frame-capabilities";
+import { WorkEntryCount } from "@/components/shell/work-entry-count";
 import { avatarColor, initials } from "@/lib/beads-view";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +17,13 @@ interface FrameEntry {
   label: string;
   indented?: boolean;
   lang?: boolean;
+  /**
+   * Count slot, worded by Rules table A through
+   * `components/shell/frame-entry-count.tsx`: a work screen with a source
+   * passes `<WorkEntryCount sourceKey="..." />`. Only work entries carry one,
+   * so the frame polls `/api/work/snapshot` only while `work` is on.
+   */
+  count?: React.ReactNode;
 }
 
 function isBoardArea(pathname: string | null): boolean {
@@ -29,6 +37,7 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/overnight") return "/overnight";
   if (pathname === "/all" || pathname.startsWith("/p/")) return "/all";
   if (pathname === "/sprints" || pathname.startsWith("/sprints/")) return "/sprints";
+  if (pathname === "/work/incidents" || pathname.startsWith("/work/incidents/")) return "/work/incidents";
   if (pathname === "/work/draft") return "/work/draft";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
@@ -45,7 +54,7 @@ const itemClass = (active: boolean) =>
 
 const stripItemClass = (active: boolean) =>
   cn(
-    "flex flex-none items-center whitespace-nowrap rounded-[9px] px-[10px] py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]",
+    "flex flex-none items-center gap-[6px] whitespace-nowrap rounded-[9px] px-[10px] py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]",
     active
       ? "bg-[var(--brand-weak)] font-semibold text-[var(--brand)]"
       : "font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]",
@@ -132,6 +141,7 @@ function FrameWideNav({
               className={cn(itemClass(isActive), entry.indented && "pl-6")}
             >
               <span className="flex-1">{entry.label}</span>
+              {entry.count ?? null}
             </Link>
           );
         })}
@@ -150,6 +160,7 @@ function FrameWideNav({
                   className={cn(itemClass(isActive), entry.indented && "pl-6")}
                 >
                   <span className="flex-1">{entry.label}</span>
+                  {entry.count ?? null}
                 </Link>
               );
             })}
@@ -236,7 +247,15 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const showSearch = data?.notes === true;
   const showWork = data?.work === true;
   const workEntries: FrameEntry[] = showWork
-    ? [{ href: "/work/draft", label: "Preparar item", lang: true }]
+    ? [
+        {
+          href: "/work/incidents",
+          label: "Incidentes",
+          lang: true,
+          count: <WorkEntryCount sourceKey="incidents" testId="frame-count-incidents" />,
+        },
+        { href: "/work/draft", label: "Preparar item", lang: true },
+      ]
     : [];
 
   const entries: FrameEntry[] = [
@@ -340,7 +359,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                     aria-current={isActive ? "page" : undefined}
                     className={stripItemClass(isActive)}
                   >
-                    {entry.label}
+                    <span>{entry.label}</span>
+                    {entry.count ?? null}
                   </Link>
                 );
               })}
