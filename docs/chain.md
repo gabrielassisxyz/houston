@@ -1,9 +1,10 @@
 # The chain and the links
 
-Two read routes serve the chain of a bead: one answers the chain of a bead in
-a project for the pages, and the other takes any identifier and answers every
-bead in every project that carries it, plus what the snapshot says. Both are
-reads, so viewer mode leaves them alone, and every answer of both, 400 and 404
+Three read routes serve the chain of a bead: one answers the chain of a bead
+in a project for the pages, another takes any identifier and answers every
+bead in every project that carries it, plus what the snapshot says, and the
+third counts the beads and notes of many identifiers at once. All three are
+reads, so viewer mode leaves them alone, and every answer of each, 400 and 404
 included, carries `Cache-Control: no-store`.
 
 ## The chain of a bead
@@ -97,3 +98,37 @@ characters, or one holding an ASCII control character answers 400.
 One snapshot read serves the whole answer: the ticket lookup and every chain
 are resolved against the same bytes, so a rewrite of the file during the
 request never splits one answer across two snapshots.
+
+## The links of many identifiers
+
+`GET /api/links?ids=<id>&ids=<id>` answers, for a list that would otherwise
+ask the route above once per row, the epic, the bead count and the note count
+of 1 to 50 identifiers in one request. The Work tracker's Histórias panel
+reads its "Relacionados" column from it, one request per 50 stories.
+
+- Each identifier is a repeated `ids` parameter, URL-encoded, since an
+  identifier may hold a comma. Each is trimmed, blank ones are dropped, and
+  repeats are removed in first-seen order, compared exactly. None, or more
+  than 50 once repeats are removed, answers 400.
+- The answer is `{ results, unreadable }`. `results` is keyed by every
+  identifier as trimmed, each value one of two shapes:
+  - `{ ok: true, epic, epics, beads, notes }`. `beads` counts the beads, in
+    every project, whose id or reference matches the identifier, both trimmed
+    and compared without regard to case, as the route above matches them.
+    `epic` is `{ id, title }` of the first epic those beads belong to, in
+    project order, or null: a matching bead that is an epic belongs to itself,
+    any other to its nearest enclosing epic. `epics` counts the distinct ones.
+    `notes` counts the notes that cite the identifier directly, or is null
+    when the notes service is not configured or did not answer, and always
+    for an identifier holding a comma.
+  - `{ ok: false, reason }`, for an identifier longer than 128 characters or
+    holding an ASCII control character. The others are still answered.
+- `unreadable`: every registered project that threw or ran past the
+  per-project limit, each with `id`, `name` and `error`, as above.
+
+The projects are read once for the whole request, and the notes service is
+asked once for the union of the identifiers, in batches of 200 with `hop=0`:
+a note reached through another note cannot be attributed to one identifier.
+An identifier holding a comma is left out of that call, because the refs
+route splits its `ids` list on commas. The snapshot is not read and no bead's
+chain is resolved; the route above answers those for one identifier.
