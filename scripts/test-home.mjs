@@ -536,6 +536,19 @@ try {
   await drawer.waitFor();
   await drawer.getByRole("heading", { name: "Beta hooked task", exact: true }).waitFor();
 
+  // The race the old seed lost, made certain: hold the browser's pushState back, so
+  // window.location still shows "/" while the incoming route renders. A trail seeded
+  // from window.location would start empty and never open the drawer.
+  step = "a client navigation opens the drawer even before the address updates";
+  await page.goto(`${base}/`);
+  await page.evaluate(() => {
+    const push = history.pushState.bind(history);
+    history.pushState = (...args) => { setTimeout(() => push(...args), 400); };
+  });
+  await page.locator('[data-home-task="beta:b-hooked"]').click();
+  await page.waitForURL((url) => url.pathname === "/all" && url.searchParams.get("bead") === "beta:b-hooked");
+  await drawer.getByRole("heading", { name: "Beta hooked task", exact: true }).waitFor();
+
   // Clicking the next ready row opens its drawer too
   await page.goto(`${base}/`);
   await page.evaluate(() => { window.__navigationMarker = "same document"; });
