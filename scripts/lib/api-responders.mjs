@@ -18,6 +18,7 @@ import assert from "node:assert/strict";
 
 export const DEFAULT_CAPABILITIES = Object.freeze({
   work: false,
+  collect: false,
   humanActor: "reviewer",
   chain: false,
   notes: false,

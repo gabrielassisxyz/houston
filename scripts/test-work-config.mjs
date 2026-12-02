@@ -1,8 +1,15 @@
 // Pure half: one child process per case with throwaway config and working dirs.
-// Server half: under SCOTTY_TEST_URL, drives the config route.
+// Server half: under SCOTTY_TEST_URL, drives the config route. The collection
+// token can only come from a config file, so run it twice: once as is, where
+// `collect` stays false and the collection routes answer 404, and once from the
+// seed of scripts/test-work-collect.mjs, where `collect` follows the address:
+//
+//   node scripts/test-work-collect.mjs --write-seed /tmp/sct-c/config-seed.json
+//   SCOTTY_TEST_CONFIG=/tmp/sct-c/config-seed.json scripts/with-server.sh 3215 node scripts/test-work-config.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -461,7 +468,7 @@ try {
       body = answer;
       return { ...(await query.queryFn({})) };
     };
-    const off = { work: false, humanActor: 'you', chain: false, notes: false, obsidianVault: null };
+    const off = { work: false, collect: false, humanActor: 'you', chain: false, notes: false, obsidianVault: null };
     assert.deepEqual(await read({}), off, 'an empty answer is everything off');
     assert.deepEqual(await read(null), off, 'a null answer is everything off');
     assert.deepEqual(await read({ notes: true, obsidianVault: VAULT }), { ...off, notes: true, obsidianVault: VAULT }, 'notes and the vault name are read');
@@ -477,6 +484,10 @@ try {
     }
     for (const humanActor of ['', '   ', 3, null]) {
       assert.equal((await read({ humanActor })).humanActor, 'you', `actor ${JSON.stringify(humanActor)} falls back to you`);
+    }
+    assert.deepEqual(await read({ collect: true }), { ...off, collect: true }, 'collect is read');
+    for (const collect of ['true', 1, null]) {
+      assert.equal((await read({ collect })).collect, false, `collect ${JSON.stringify(collect)} is off`);
     }
   }
 
@@ -496,6 +507,9 @@ const call = async (method, url, body) => {
   const res = await fetch(`${base}${url}`, { method, headers: json, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: await res.json() };
 };
+const seedPath = process.env.SCOTTY_TEST_CONFIG;
+const HAS_TOKEN = Boolean(seedPath) && typeof JSON.parse(fs.readFileSync(seedPath, 'utf8')).workDashboardToken === 'string';
+console.log(`server half: ${HAS_TOKEN ? 'with' : 'without'} a seeded collection token`);
 
 {
   const initial = await call('GET', '/api/config');
@@ -554,8 +568,9 @@ const call = async (method, url, body) => {
     const configBefore = await call('GET', '/api/config');
     const actorBefore = configBefore.body.humanActor;
     assert.ok(typeof actorBefore === 'string' && actorBefore.trim() !== '', 'config carries a non-blank actor');
-    const expectCaps = (body, { work = false, chain = false, notes = false, obsidianVault = null } = {}) => {
+    const expectCaps = (body, { collect = false, work = false, chain = false, notes = false, obsidianVault = null } = {}) => {
       assert.ok(!Object.hasOwn(body, 'workDashboardUrl'), 'capabilities carries no workDashboardUrl');
+      assert.equal(body.collect, collect, `collect is ${collect}`);
       assert.equal(body.work, work);
       assert.equal(body.chain, chain);
       assert.equal(body.notes, notes);
@@ -572,13 +587,14 @@ const call = async (method, url, body) => {
     got = await cap();
     assert.equal(got.status, 200);
     assert.ok(got.cache.includes('no-store'), `capabilities answers no-store, got ${got.cache}`);
-    expectCaps(got.body, {});
+    // The address alone never turns collect on; with the seeded token it does.
+    expectCaps(got.body, { collect: HAS_TOKEN });
     assert.ok(!Object.hasOwn(got.body, 'workDashboardUrl'), 'setting the dashboard url leaves it out of the capabilities');
 
     got = await cap('scotty-viewer-mode=read-only');
     assert.equal(got.status, 200, 'capabilities stays 200 in viewer mode');
     assert.ok(got.cache.includes('no-store'), `capabilities answers no-store in viewer mode, got ${got.cache}`);
-    expectCaps(got.body, {});
+    expectCaps(got.body, { collect: HAS_TOKEN });
 
     const cleared = await call('PUT', '/api/config', { workDashboardUrl: '' });
     assert.equal(cleared.status, 200);
@@ -715,7 +731,7 @@ const call = async (method, url, body) => {
   };
   const configBefore = await call('GET', '/api/config');
   const actorBefore = configBefore.body.humanActor;
-  const off = { work: false, humanActor: actorBefore, chain: false, notes: false, obsidianVault: null };
+  const off = { work: false, collect: false, humanActor: actorBefore, chain: false, notes: false, obsidianVault: null };
   try {
     await clearNotes();
 
@@ -781,4 +797,44 @@ const call = async (method, url, body) => {
     await clearNotes();
   }
 }
-console.log('PASS (server): config route accepts, refuses and clears its keys; capabilities answers work, the actor, chain, notes and the vault');
+{
+  // A listener of this test's own stands in for the collector, so a route that
+  // called out while collect is off would be seen, and nothing else is reached.
+  const seen = [];
+  const listener = http.createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.writeHead(500).end();
+  });
+  await new Promise((resolve) => listener.listen(0, '127.0.0.1', resolve));
+  const listenerUrl = `http://127.0.0.1:${listener.address().port}/`;
+  const routes = [['POST', '/api/work/collect'], ['GET', '/api/work/collect/status']];
+  const expectOff = async (label) => {
+    const caps = await call('GET', '/api/capabilities');
+    assert.equal(caps.body.collect, false, `${label}: collect is false`);
+    for (const [method, route] of routes) {
+      const got = await call(method, route);
+      assert.equal(got.status, 404, `${label}: ${method} ${route} answers 404`);
+      assert.equal(got.body.code, 'collect_unconfigured', `${label}: ${method} ${route} names why`);
+    }
+  };
+  try {
+    await call('PUT', '/api/config', { workDashboardUrl: null });
+    await expectOff('no address');
+    const put = await call('PUT', '/api/config', { workDashboardUrl: listenerUrl });
+    assert.equal(put.status, 200, JSON.stringify(put.body));
+    if (HAS_TOKEN) {
+      const caps = await call('GET', '/api/capabilities');
+      assert.equal(caps.body.collect, true, 'the address and the seeded token turn collect on');
+    } else {
+      await expectOff('an address without a token');
+    }
+    await call('PUT', '/api/config', { workDashboardUrl: null });
+    await expectOff('the address cleared');
+    assert.deepEqual(seen, [], 'nothing called the collector while collect was off');
+  } finally {
+    await call('PUT', '/api/config', { workDashboardUrl: null });
+    listener.closeAllConnections();
+    await new Promise((resolve) => listener.close(resolve));
+  }
+}
+console.log('PASS (server): config route accepts, refuses and clears its keys; capabilities answers work, collect, the actor, chain, notes and the vault');
