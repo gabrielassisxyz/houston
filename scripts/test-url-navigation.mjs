@@ -171,7 +171,10 @@ try {
   // A bookmark's existing search gets a new edit entry, rather than being replaced.
   await page.goto(`${base}/p/demo?view=list&q=Task`); await heading('List');
   await search().fill('Task beta'); await expectIds(['beta']);
-  await page.goBack(); await heading('List'); assert.equal(await search().inputValue(),'Task');
+  // Back moves the URL at once; the input follows when the router commits the traversal.
+  await page.goBack(); await heading('List');
+  await page.waitForFunction(want=>document.querySelector('input[data-search]')?.value===want,'Task');
+  assert.equal(await search().inputValue(),'Task');
   // Clear All is one atomic entry and preserves the independent Done window.
   await page.goto(`${base}/p/demo?view=board&archived=1&assignee=Alice&label=a%26b&done=7&custom=keep#anchor`);
   await heading('Board'); await expectIds(['alpha']);
