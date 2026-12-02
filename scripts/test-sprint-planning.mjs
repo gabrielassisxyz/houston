@@ -5,6 +5,7 @@
 // the rollback are observed. Set PLANNING_SHOT to a file path to also save a screenshot.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -52,20 +53,20 @@ async function openScenario({ url = `/sprints/${ID}`, sprints = [sprint(ID)], be
         body: "retry: 600000\n: connected\n\n",
       });
     }
-    if (path === "/api/viewer-mode") return route.fulfill({ json: { readOnly } });
-    if (path === "/api/sprints") return route.fulfill({ json: { sprints } });
+    if (path === "/api/viewer-mode") return route.fulfill({ json: viewerModeBody({ readOnly }) });
+    if (path === "/api/sprints") return route.fulfill({ json: sprintsBody({ sprints }) });
     if (path === "/api/all/beads") {
       state.listFetches += 1;
       if (state.listGate) await state.listGate;
       if (beadsFail) return route.fulfill({ status: 500, json: { error: "merged read broke" } });
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads: state.beads,
-          meta: {
-            kind: "all", readOnly: true, humanActor: "reviewer", humanAllowlist: [], pollIntervalMs: 300_000,
-            projects: [{ ...alpha, kind: "br", count: 1 }, { ...beta, kind: "br", count: 1 }], failed,
-          },
-        },
+          projects: [{ ...alpha, kind: "br", count: 1 }, { ...beta, kind: "br", count: 1 }],
+          failed,
+          readOnly: true,
+          humanAllowlist: [],
+        }),
       });
     }
     const labels = path.match(/^\/api\/p\/([^/]+)\/beads\/([^/]+)\/labels$/);
@@ -82,10 +83,16 @@ async function openScenario({ url = `/sprints/${ID}`, sprints = [sprint(ID)], be
       return route.fulfill({ json: target });
     }
     if (path === "/api/capabilities") {
-      return route.fulfill({ json: { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null } });
+      return route.fulfill({ json: capabilitiesBody({ chain: false, notes: false, obsidianVault: null }) });
     }
-    state.unrouted.push(`${method} ${path}`);
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/projects") {
+      return route.fulfill({ json: { projects: [] } });
+    }
+    state.unrouted.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   });
   await page.goto(`${base}${url}`);
   return { context, state };

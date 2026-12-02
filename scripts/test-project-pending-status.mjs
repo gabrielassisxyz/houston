@@ -6,6 +6,7 @@
 // list read answered while it is held carries the old status, as the real one does.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -49,12 +50,12 @@ async function answer(route) {
   const path = new URL(request.url()).pathname;
   if (method === "POST" && path === STATUS_PATH) return answerStatusWrite(route, request);
   if (method !== "GET") {
-    state.unexpected.push(`${method} ${path}`);
-    return route.fulfill({ status: 500, json: { error: `unexpected ${method} ${path}` } });
+    state.unexpected.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   }
   if (path === "/api/viewer-mode") {
     state.viewerAnswers += 1;
-    return route.fulfill({ json: { readOnly: false } });
+    return route.fulfill({ json: viewerModeBody({ readOnly: false }) });
   }
   if (path === "/api/projects") {
     return route.fulfill({ json: { projects: [{ id: alpha.id, name: alpha.name, path: null, hasBeads: true }] } });
@@ -80,7 +81,11 @@ async function answer(route) {
   }
   if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
   if (path.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
-  return route.fulfill({ json: {} });
+  if (path === "/api/work/snapshot") return route.fulfill({ json: snapshotBody() });
+  if (path === "/api/sprints") return route.fulfill({ json: sprintsBody() });
+  if (path === "/api/capabilities") return route.fulfill({ json: capabilitiesBody() });
+  state.unexpected.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+  return failUnknown(route);
 }
 
 async function eventually(check, label, timeout = 5000) {

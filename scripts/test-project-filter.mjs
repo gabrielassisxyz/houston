@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import ts from "typescript";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const nodeRequire = createRequire(import.meta.url);
 const cache = new Map();
@@ -113,21 +114,33 @@ try {
   page.setDefaultTimeout(10_000);
   let beads = [];
   const writes = [];
+  await page.route("**/api/**", (route) => failUnknown(route));
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects: [{ id: "demo", name: "Demo", path: null, hasBeads: true }] } }));
   await page.route("**/api/p/demo/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/beads/stream")) return route.abort();
     if (request.method() !== "GET") {
       writes.push({ path, method: request.method() });
-      return route.fulfill({ json: {} });
+      if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+      writes.push(`${request.method()} ${path}: ${unexpectedError(request.method(), path)}`);
+    return failUnknown(route);
     }
     if (path.endsWith("/beads")) {
       return route.fulfill({
         json: { beads, meta: { kind: "demo", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000 } },
       });
     }
-    return route.fulfill({ json: {} });
+    if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    return failUnknown(route);
   });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: false }) }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
 
   const ids = async (view) =>
     (await page.locator(view === "board" ? "article[data-keyboard-bead-id]" : "[data-keyboard-bead-id]").evaluateAll((els) =>

@@ -1,6 +1,7 @@
 // Y copies the selected (or drawer-open) bead's ID; project data is intercepted.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated demo server');
 const bead = id => ({id, title: `Copy ${id}`, status:'open', issue_type:'task', priority:2, labels:[], dependencies:[], created_at:'2026-09-01T00:00:00Z', updated_at:'2026-09-01T00:00:00Z'});
@@ -14,13 +15,24 @@ try {
  await context.grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(base).origin});
  page=await context.newPage(); page.setDefaultTimeout(8000);
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/api/p/demo/**', async route=>{
-  const path=new URL(route.request().url()).pathname;
-  if(path.endsWith('/beads/stream')) return route.abort();
-  if(path.endsWith('/beads') && failBeads) return route.fulfill({status:500,json:{error:'down'}});
-  if(path.endsWith('/beads')) return route.fulfill({json:{beads,meta:{kind:'demo',humanActor:'reviewer',humanAllowlist:['reviewer'],pollIntervalMs:300000}}});
-  return route.fulfill({json:beads.find(b=>path.endsWith(`/beads/${b.id}`))??{}});
- });
+  await page.route('**/api/**', (route) => failUnknown(route));
+  await page.route('**/api/projects', (route) => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo', path: null, hasBeads: true }] } }));
+  await page.route('**/api/p/demo/**', async route=>{
+   const path=new URL(route.request().url()).pathname;
+   if(path.endsWith('/beads/stream')) return route.abort();
+   if(path.endsWith('/beads') && failBeads) return route.fulfill({status:500,json:{error:'down'}});
+   if(path.endsWith('/beads')) return route.fulfill({json:{beads,meta:{kind:'demo',humanActor:'reviewer',humanAllowlist:['reviewer'],pollIntervalMs:300000}}});
+   const found=beads.find(b=>path.endsWith(`/beads/${b.id}`));
+   if (found) return route.fulfill({json:found});
+   if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    return failUnknown(route);
+  });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: false }) }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
  const item=id=>page.locator(`[data-keyboard-bead-id="${id}"]`).first();
  const setClipboard=text=>page.evaluate(t=>navigator.clipboard.writeText(t),text);
  const clipboard=()=>page.evaluate(()=>navigator.clipboard.readText());
