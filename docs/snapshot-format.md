@@ -250,7 +250,9 @@ used. Read by Carga diária. Kinds: `summary` object, `days` list of objects,
 `dispatch` and `alarms` lists of pairs, `dispatch_expected` boolean.
 
 - `summary`: object with `date` calendar date, `day_status` closed text with the
-  five values of the daily table, `started_at` instant optional, `finished_at`
+  five values of the daily table (`ok`, `late`, `not_run`, `failed`,
+  `not_expected`), computed by the collector and never recomputed by the hub,
+  `started_at` instant optional, `finished_at`
   instant optional, `state` display text optional for the job's own state,
   `failures` non-negative integer optional, `failures_since` calendar date
   optional. Read by Carga diária as the headline and the verdict. A summary with
