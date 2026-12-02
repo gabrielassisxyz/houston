@@ -16,6 +16,7 @@ const patchSchema = z.object({
   githubOrgs: z.array(z.string()).nullable().optional(),
   notesServiceUrl: z.string().nullable().optional(),
   obsidianVault: z.string().nullable().optional(),
+  workRenewCommand: z.string().nullable().optional(),
 });
 
 export async function GET() {
@@ -45,6 +46,9 @@ export async function PUT(req: Request) {
         : {}),
       ...(patch.obsidianVault === "" || patch.obsidianVault === null
         ? { obsidianVault: null }
+        : {}),
+      ...(patch.workRenewCommand === "" || patch.workRenewCommand === null
+        ? { workRenewCommand: null }
         : {}),
     };
     const next = saveConfig(normalized);

@@ -23,6 +23,7 @@ export const DEFAULT_CAPABILITIES = Object.freeze({
   chain: false,
   notes: false,
   obsidianVault: null,
+  workRenewCommand: null,
 });
 
 export const DEFAULT_POLL_INTERVAL_MS = 300_000;

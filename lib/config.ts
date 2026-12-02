@@ -8,7 +8,7 @@ import { checkObsidianVault } from "./config-values";
 import { checkLoopbackServiceUrl } from "./loopback-url";
 import { checkWorkDashboardUrl } from "./loopback-url";
 import { checkGithubOrgs, checkServiceNowHost, checkSnapshotPath, checkPipelineRepo } from "./config-values";
-import { checkWorkDashboardToken } from "./config-values";
+import { checkWorkDashboardToken, checkWorkRenewCommand } from "./config-values";
 
 /**
  * Local app config (NOT stored in beads). Lives as a small JSON file under the
@@ -87,6 +87,12 @@ export interface AppConfig {
    * `PublicConfig`, and absent from `SaveConfigPatch` so no route can write it.
    */
   workDashboardToken?: string;
+  /**
+   * The command that renews the collector's session, shown as text by the
+   * daily-load screen when that session expired. Houston never runs it.
+   * Absent when unset; `null` is never stored or returned.
+   */
+  workRenewCommand?: string;
 }
 
 /**
@@ -108,6 +114,7 @@ export const PUBLIC_CONFIG_KEYS = [
   "githubOrgs",
   "notesServiceUrl",
   "obsidianVault",
+  "workRenewCommand",
 ] as const satisfies readonly (keyof AppConfig)[];
 
 export type PublicConfig = Pick<AppConfig, (typeof PUBLIC_CONFIG_KEYS)[number]>;
@@ -122,7 +129,8 @@ export function publicConfig(cfg: AppConfig): PublicConfig {
 
 /**
  * Patch type for `saveConfig`: `workDashboardUrl`, `snapshotPath`,
- * `serviceNowHost`, `notesServiceUrl` and `obsidianVault` are `string | null`,
+ * `serviceNowHost`, `notesServiceUrl`, `obsidianVault` and `workRenewCommand`
+ * are `string | null`,
  * `githubOrgs` is `string[] | null`, with `null` removing the key.
  */
 export interface SaveConfigPatch {
@@ -136,6 +144,7 @@ export interface SaveConfigPatch {
   githubOrgs?: string[] | null;
   notesServiceUrl?: string | null;
   obsidianVault?: string | null;
+  workRenewCommand?: string | null;
 }
 
 /**
@@ -465,6 +474,15 @@ export function getConfig(): AppConfig {
     }
   }
 
+  if (onDisk && onDisk.workRenewCommand !== undefined) {
+    const checked = checkWorkRenewCommand(onDisk.workRenewCommand);
+    if (checked.ok) {
+      merged.workRenewCommand = checked.value;
+    } else {
+      console.warn(`[houston] config: workRenewCommand ignored: ${checked.reason}`);
+    }
+  }
+
   // One-time migration: back-fill the registry from the legacy single repoPath
   // (or BEADS_REPO / cwd) when no projects array exists yet.
   let migrated = false;
@@ -549,6 +567,14 @@ export function saveConfig(patch: SaveConfigPatch): AppConfig {
     }
     normalisedVault = checked.value;
   }
+  let normalisedRenew: string | undefined;
+  if (patch.workRenewCommand !== undefined && patch.workRenewCommand !== null) {
+    const checked = checkWorkRenewCommand(patch.workRenewCommand);
+    if (!checked.ok) {
+      throw new ConfigError(checked.reason, "invalid_config");
+    }
+    normalisedRenew = checked.value;
+  }
   const next: AppConfig = { ...current };
   if (patch.humanActor !== undefined) next.humanActor = patch.humanActor;
   if (patch.humanAllowlist !== undefined) next.humanAllowlist = patch.humanAllowlist;
@@ -596,6 +622,13 @@ export function saveConfig(patch: SaveConfigPatch): AppConfig {
       next.obsidianVault = normalisedVault as string;
     }
   }
+  if (patch.workRenewCommand !== undefined) {
+    if (patch.workRenewCommand === null) {
+      delete next.workRenewCommand;
+    } else {
+      next.workRenewCommand = normalisedRenew as string;
+    }
+  }
   if (patch.humanActor !== undefined) next.humanActorChosen = true;
   const deleteKeys: string[] = [];
   if (patch.workDashboardUrl === null) deleteKeys.push("workDashboardUrl");
@@ -604,6 +637,7 @@ export function saveConfig(patch: SaveConfigPatch): AppConfig {
   if (patch.githubOrgs === null) deleteKeys.push("githubOrgs");
   if (patch.notesServiceUrl === null) deleteKeys.push("notesServiceUrl");
   if (patch.obsidianVault === null) deleteKeys.push("obsidianVault");
+  if (patch.workRenewCommand === null) deleteKeys.push("workRenewCommand");
   if (deleteKeys.length > 0) {
     persist(next, deleteKeys);
   } else {
