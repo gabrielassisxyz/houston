@@ -2,16 +2,18 @@
 import * as React from "react";
 import Link from "next/link";
 import { ApiError } from "@/lib/api-client";
-import type { AllBead, FailedProject } from "@/lib/aggregate";
+import { displayId, type AllBead, type FailedProject } from "@/lib/aggregate";
 import {
   pointsOf,
   sizeOf,
   sprintBoardHref,
   sprintIdsOf,
   sprintLabel,
+  sprintSchema,
   type Sprint,
 } from "@/lib/sprint-model";
 import { useAllBeads, useAllBeadsStream } from "@/hooks/use-all-beads";
+import { useAddToSprint, type Refusal } from "@/hooks/use-sprint-labels";
 import { useCreateSprint, useSprints } from "@/hooks/use-sprints";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useHydrated } from "@/components/shell/frame-capabilities";
@@ -43,9 +45,29 @@ interface SprintRow {
   projects: ProjectCount[];
 }
 
+interface OrphanGroup {
+  id: string;
+  label: string;
+  validDate: boolean;
+  beads: AllBead[];
+  movable: AllBead[];
+  uneditable: AllBead[];
+}
+
 interface Orphans {
-  labels: { label: string; beads: number }[];
+  groups: OrphanGroup[];
   multiple: number;
+}
+
+interface MoveFailure {
+  targetName: string;
+  refusals: Refusal[];
+}
+
+/** A new `seq` remounts the create row, so a second adopt replaces whatever the row held. */
+interface AdoptRequest {
+  seq: number;
+  draft: SprintDraft;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -55,6 +77,11 @@ const MS_PER_DAY = 86_400_000;
 function parseYMD(ymd: string): [number, number, number] {
   const [y, m, d] = ymd.split("-").map(Number);
   return [y, m, d];
+}
+
+/** The server's own rule for a sprint id, so adopt is offered exactly when the create could pass. */
+function isSprintDate(value: string): boolean {
+  return sprintSchema.shape.id.safeParse(value).success;
 }
 
 function toEpochDay(ymd: string): number {
@@ -95,6 +122,14 @@ function formatDateRange(start: string, end: string): string {
   return `${MONTHS[m1 - 1]} ${d1}, ${y1} – ${MONTHS[m2 - 1]} ${d2}, ${y2}`;
 }
 
+function formatCompactDateRange(start: string, end: string): string {
+  const [y1, m1, d1] = parseYMD(start);
+  const [y2, m2, d2] = parseYMD(end);
+  if (start === end) return `${MONTHS[m1 - 1]} ${d1}`;
+  if (y1 === y2 && m1 === m2) return `${MONTHS[m1 - 1]} ${d1}–${d2}`;
+  return `${MONTHS[m1 - 1]} ${d1}–${MONTHS[m2 - 1]} ${d2}`;
+}
+
 function endsPhrase(end: string, today: string): string {
   const diff = toEpochDay(end) - toEpochDay(today);
   if (diff === 0) return "ends today";
@@ -108,14 +143,20 @@ function endsPhrase(end: string, today: string): string {
   return `ended ${Math.abs(diff)} days ago`;
 }
 
-/** Next sprint suggestion computed on calendar dates without a timezone. */
-function suggestNextSprint(sprints: readonly Sprint[], today: string): SprintDraft {
+/**
+ * Next sprint suggestion computed on calendar dates without a timezone. A given start (an orphan
+ * label being adopted) replaces the suggested one; the name and the length stay the usual ones.
+ */
+function suggestNextSprint(sprints: readonly Sprint[], today: string, startOverride?: string): SprintDraft {
   if (sprints.length === 0) {
-    const todayDay = toEpochDay(today);
-    const dow = new Date(todayDay * MS_PER_DAY).getUTCDay();
-    // Next Monday strictly after today, also when today is already a Monday.
-    const offset = ((8 - dow) % 7) || 7;
-    const start = fromEpochDay(todayDay + offset);
+    let start = startOverride;
+    if (!start) {
+      const todayDay = toEpochDay(today);
+      const dow = new Date(todayDay * MS_PER_DAY).getUTCDay();
+      // Next Monday strictly after today, also when today is already a Monday.
+      const offset = ((8 - dow) % 7) || 7;
+      start = fromEpochDay(todayDay + offset);
+    }
     return { name: "Sprint 1", start, end: addDays(start, 6), capacity: "" };
   }
   let source = sprints[0];
@@ -125,7 +166,7 @@ function suggestNextSprint(sprints: readonly Sprint[], today: string): SprintDra
       source = candidate;
     }
   }
-  const start = addDays(source.end, 1);
+  const start = startOverride ?? addDays(source.end, 1);
   const length = Math.max(1, daysInclusive(source.start, source.end));
   const end = addDays(start, length - 1);
   // A name ending in a date is one this row suggested ("Sprint <start date>"). Raising its
@@ -161,19 +202,31 @@ function rowOf(sprint: Sprint, beads: AllBead[]): SprintRow {
   return { sprint, beads: members.length, committed, done, unsized, projects };
 }
 
-function orphansOf(sprints: Sprint[], beads: AllBead[]): Orphans {
+function orphansOf(sprints: Sprint[], beads: AllBead[], bdProjects: ReadonlySet<string>): Orphans {
   const known = new Set(sprints.map((s) => s.id));
-  const counts = new Map<string, number>();
+  const byId = new Map<string, AllBead[]>();
   let multiple = 0;
   for (const bead of beads) {
     const ids = [...new Set(sprintIdsOf(bead.labels))];
     if (ids.length > 1) multiple += 1;
-    for (const id of ids) if (!known.has(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+    for (const id of ids) {
+      if (known.has(id)) continue;
+      const list = byId.get(id);
+      if (list) list.push(bead);
+      else byId.set(id, [bead]);
+    }
   }
-  const labels = [...counts]
+  const groups = [...byId]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([id, n]) => ({ label: sprintLabel(id), beads: n }));
-  return { labels, multiple };
+    .map(([id, groupBeads]) => ({
+      id,
+      label: sprintLabel(id),
+      validDate: isSprintDate(id),
+      beads: groupBeads,
+      movable: groupBeads.filter((b) => !bdProjects.has(b.project.id)),
+      uneditable: groupBeads.filter((b) => bdProjects.has(b.project.id)),
+    }));
+  return { groups, multiple };
 }
 
 const sectionHeading = "font-mono text-[11px] uppercase tracking-[.06em] text-[var(--text-2)]";
@@ -413,16 +466,30 @@ function InlineCreateRow({
   sprints,
   today,
   readOnly,
+  initialDraft,
+  autoFocus,
+  onCreated,
 }: {
   sprints: readonly Sprint[];
   today: string;
   readOnly: boolean;
+  initialDraft: SprintDraft | null;
+  autoFocus: boolean;
+  onCreated: () => void;
 }) {
   const suggestion = React.useMemo(() => suggestNextSprint(sprints, today), [sprints, today]);
-  const [edited, setEdited] = React.useState<SprintDraft | null>(null);
+  const [edited, setEdited] = React.useState<SprintDraft | null>(initialDraft);
   const [errors, setErrors] = React.useState<SprintFormErrors>({});
+  const formRef = React.useRef<HTMLFormElement>(null);
+  const nameRef = React.useRef<HTMLInputElement>(null);
   const create = useCreateSprint();
   const draft = edited ?? suggestion;
+
+  React.useEffect(() => {
+    if (!autoFocus) return;
+    formRef.current?.scrollIntoView({ block: "nearest" });
+    nameRef.current?.focus();
+  }, [autoFocus]);
 
   const set = (field: SprintFormField) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setEdited({ ...draft, [field]: e.target.value });
@@ -439,6 +506,7 @@ function InlineCreateRow({
       await create.mutateAsync(input);
       setEdited(null);
       setErrors({});
+      onCreated();
     } catch (err) {
       if (err instanceof ApiError && err.status !== 403) setErrors({ form: err.message });
       else toastError(err);
@@ -449,6 +517,7 @@ function InlineCreateRow({
 
   return (
     <form
+      ref={formRef}
       data-testid="inline-create-sprint"
       onSubmit={submit}
       noValidate
@@ -456,6 +525,7 @@ function InlineCreateRow({
     >
       <div className="flex flex-wrap items-center gap-[10px]">
         <input
+          ref={nameRef}
           aria-label="New sprint name"
           placeholder="Sprint name"
           className={`${inlineInput} w-[160px] focus:border-[var(--brand)]`}
@@ -549,24 +619,194 @@ function ClosedRowView({ sprint }: { sprint: Sprint }) {
   );
 }
 
-function OrphanSection({ orphans }: { orphans: Orphans }) {
-  if (orphans.labels.length === 0 && orphans.multiple === 0) return null;
+/** "Beta Tools" for one failed project, "2 projects" for several. */
+function failedProjectsPhrase(failed: readonly FailedProject[]): string {
+  return failed.length === 1 ? failed[0].name : `${failed.length} projects`;
+}
+
+function OrphanBanner(props: {
+  group: OrphanGroup;
+  adoptDraft: SprintDraft | null;
+  activeSprint: Sprint | null;
+  failed: readonly FailedProject[];
+  failure: MoveFailure | undefined;
+  readOnly: boolean;
+  busy: boolean;
+  moving: boolean;
+  onMove: () => void;
+  onAdopt: () => void;
+}) {
+  const { group, adoptDraft, activeSprint, failed, failure, readOnly } = props;
+  return (
+    <div
+      data-testid="orphan-banner"
+      data-orphan-label={group.label}
+      className="flex flex-col gap-2 rounded-[10px] border border-dashed border-[var(--border-strong)] px-5 py-[13px]"
+    >
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="min-w-[260px] flex-1 text-[13px]">
+          <span className="font-semibold text-[var(--text)]">
+            {plural(group.beads.length, "bead")} outside any sprint.
+          </span>{" "}
+          <span className="text-[var(--text-2)]">
+            {group.beads.length === 1 ? "Carries" : "Carry"} the label{" "}
+            <span className="font-mono text-[12px]">{group.label}</span>,{" "}
+            {group.validDate ? "and no sprint starts on that day." : "which matches no sprint."}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {activeSprint && group.movable.length > 0 && (
+            <button
+              type="button"
+              data-testid="orphan-move"
+              className={secondaryButton}
+              disabled={readOnly || props.busy}
+              onClick={props.onMove}
+            >
+              {props.moving ? "Moving…" : `Move to ${activeSprint.name}`}
+            </button>
+          )}
+          {adoptDraft && (
+            <button
+              type="button"
+              data-testid="orphan-adopt"
+              className={secondaryButton}
+              disabled={readOnly}
+              onClick={props.onAdopt}
+            >
+              Create sprint {formatCompactDateRange(adoptDraft.start, adoptDraft.end)}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {failed.length > 0 && (
+        <p data-testid="orphan-incomplete-note" className="text-[12px] text-[var(--text-2)]">
+          {failedProjectsPhrase(failed)} failed to load, so this list may be incomplete.
+        </p>
+      )}
+
+      {group.uneditable.length > 0 && (
+        <div
+          data-testid="orphan-uneditable"
+          className="rounded-[8px] border border-border bg-[var(--surface-2)]/60 px-3 py-2 text-[12px] text-[var(--text-2)]"
+        >
+          <p className="font-medium text-[var(--text)]">
+            {plural(group.uneditable.length, "bead")} cannot be moved: labels cannot be edited on a bd project.
+          </p>
+          <ul className="mt-1 flex flex-col gap-[2px]">
+            {group.uneditable.map((b) => (
+              <li key={b.id} data-testid="orphan-uneditable-bead">
+                <span className="font-medium text-[var(--text)]">{b.project.name}</span>{" "}
+                <span className="font-mono">{displayId(b)}</span> {b.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {failure && (
+        <div
+          role="alert"
+          data-testid="orphan-move-failures"
+          className="rounded-[8px] border border-destructive/40 bg-destructive/5 px-3 py-2 text-[12px] text-destructive"
+        >
+          <p className="font-semibold">
+            {plural(failure.refusals.length, "bead")} could not be moved to {failure.targetName}:
+          </p>
+          <ul className="mt-1 flex flex-col gap-[2px]">
+            {failure.refusals.map((f) => (
+              <li key={f.bead.id} data-testid="orphan-move-failure">
+                <span className="font-semibold">{f.bead.project.name}</span>{" "}
+                <span className="font-mono">{displayId(f.bead)}</span> {f.bead.title}: {f.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OrphanSection({
+  orphans,
+  sprints,
+  today,
+  activeSprint,
+  failed,
+  readOnly,
+  onAdopt,
+}: {
+  orphans: Orphans;
+  sprints: readonly Sprint[];
+  today: string;
+  activeSprint: Sprint | null;
+  failed: FailedProject[];
+  readOnly: boolean;
+  onAdopt: (start: string) => void;
+}) {
+  const { add, busy } = useAddToSprint();
+  // `busy` reaches the buttons one render late; the ref stops a second click landing before it.
+  const movingRef = React.useRef(false);
+  const [movingLabel, setMovingLabel] = React.useState<string | null>(null);
+  const [failures, setFailures] = React.useState<Record<string, MoveFailure>>({});
+  const [partialNote, setPartialNote] = React.useState<string | null>(null);
+
+  const showPartialNote = failed.length > 0 && partialNote !== null;
+  if (orphans.groups.length === 0 && orphans.multiple === 0 && !showPartialNote) return null;
+
+  async function handleMove(group: OrphanGroup) {
+    if (readOnly || busy || movingRef.current || !activeSprint || group.movable.length === 0) return;
+    movingRef.current = true;
+    setMovingLabel(group.label);
+    setPartialNote(null);
+    setFailures((prev) => {
+      const next = { ...prev };
+      delete next[group.label];
+      return next;
+    });
+    const target = activeSprint;
+    try {
+      const refusals = await add(group.movable, target.id);
+      if (refusals.length > 0) {
+        setFailures((prev) => ({ ...prev, [group.label]: { targetName: target.name, refusals } }));
+      }
+      const moved = group.movable.length - refusals.length;
+      // The beads of a project that failed to load were never seen, so the label may live on there.
+      if (failed.length > 0 && moved > 0) {
+        setPartialNote(
+          `Moved ${plural(moved, "bead")} to ${target.name}. ${failedProjectsPhrase(failed)} failed to load, so other beads may still carry ${group.label}.`,
+        );
+      }
+    } finally {
+      movingRef.current = false;
+      setMovingLabel(null);
+    }
+  }
+
   return (
     <section data-testid="orphan-labels" className="flex flex-col gap-2">
-      {orphans.labels.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-[10px] border border-dashed border-[var(--border-strong)] px-5 py-[13px]">
-          {orphans.labels.map((o) => (
-            <div key={o.label} className="text-[13px]">
-              <span className="font-semibold text-[var(--text)]">
-                {plural(o.beads, "bead")} outside any sprint.
-              </span>{" "}
-              <span className="text-[var(--text-2)]">
-                Carry the label <span className="font-mono text-[12px]">{o.label}</span>, and no
-                sprint starts on that day.
-              </span>
-            </div>
-          ))}
-        </div>
+      {orphans.groups.map((group) => (
+        <OrphanBanner
+          key={group.label}
+          group={group}
+          adoptDraft={group.validDate ? suggestNextSprint(sprints, today, group.id) : null}
+          activeSprint={activeSprint}
+          failed={failed}
+          failure={failures[group.label]}
+          readOnly={readOnly}
+          busy={busy}
+          moving={movingLabel === group.label}
+          onMove={() => void handleMove(group)}
+          onAdopt={() => {
+            if (!readOnly) onAdopt(group.id);
+          }}
+        />
+      ))}
+      {showPartialNote && (
+        <p data-testid="orphan-partial-move-note" className="px-1 text-[12.5px] text-[var(--text-2)]">
+          {partialNote}
+        </p>
       )}
       {orphans.multiple > 0 && (
         <p data-testid="multiple-sprint-labels" className="px-1 text-[12.5px] text-[var(--text-2)]">
@@ -589,12 +829,27 @@ export function SprintsShell() {
   useAllBeadsStream();
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [adding, setAdding] = React.useState<Sprint | null>(null);
+  const [adopted, setAdopted] = React.useState<AdoptRequest | null>(null);
+  const adoptSeq = React.useRef(0);
 
   const sprints = React.useMemo(() => sprintsQuery.data?.sprints ?? [], [sprintsQuery.data]);
   const beads = React.useMemo<AllBead[]>(() => beadsQuery.data?.beads ?? [], [beadsQuery.data]);
   const failed = beadsQuery.data?.meta.failed ?? [];
+  const bdProjects = React.useMemo(
+    () => new Set((beadsQuery.data?.meta.projects ?? []).filter((p) => p.kind === "bd").map((p) => p.id)),
+    [beadsQuery.data],
+  );
   const beadState: BeadCountState = beadsQuery.data ? "ready" : beadsQuery.error ? "failed" : "loading";
   const today = React.useMemo(() => (hydrated ? todayYMD() : "1970-01-01"), [hydrated]);
+  const activeSprint = React.useMemo(() => sprints.find((s) => s.state === "active") ?? null, [sprints]);
+
+  const adoptOrphan = React.useCallback(
+    (start: string) => {
+      adoptSeq.current += 1;
+      setAdopted({ seq: adoptSeq.current, draft: suggestNextSprint(sprints, today, start) });
+    },
+    [sprints, today],
+  );
 
   const runningRows = React.useMemo(
     () =>
@@ -619,7 +874,7 @@ export function SprintsShell() {
         .sort((a, b) => b.start.localeCompare(a.start)),
     [sprints],
   );
-  const orphans = React.useMemo(() => orphansOf(sprints, beads), [sprints, beads]);
+  const orphans = React.useMemo(() => orphansOf(sprints, beads, bdProjects), [sprints, beads, bdProjects]);
 
   const editingRow = React.useMemo(() => {
     if (!editingId) return null;
@@ -697,11 +952,31 @@ export function SprintsShell() {
                       onEdit={() => setEditingId(row.sprint.id)}
                     />
                   ))}
-                  {hydrated && <InlineCreateRow sprints={sprints} today={today} readOnly={readOnly} />}
+                  {hydrated && (
+                    <InlineCreateRow
+                      key={adopted?.seq ?? 0}
+                      sprints={sprints}
+                      today={today}
+                      readOnly={readOnly}
+                      initialDraft={adopted?.draft ?? null}
+                      autoFocus={adopted !== null}
+                      onCreated={() => setAdopted(null)}
+                    />
+                  )}
                 </div>
               </section>
 
-              {beadsQuery.data && <OrphanSection orphans={orphans} />}
+              {beadsQuery.data && (
+                <OrphanSection
+                  orphans={orphans}
+                  sprints={sprints}
+                  today={today}
+                  activeSprint={activeSprint}
+                  failed={failed}
+                  readOnly={readOnly}
+                  onAdopt={adoptOrphan}
+                />
+              )}
 
               {closedSprints.length > 0 && (
                 <section data-testid="sprints-closed" aria-label="Closed" className="flex flex-col gap-[10px]">

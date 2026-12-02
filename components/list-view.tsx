@@ -17,7 +17,13 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { Icon, typeIconName } from "@/components/icons";
 import { useApp } from "@/components/app-context";
-import { PriorityChip, OriginBadge } from "@/components/board/bead-card";
+import {
+  PriorityChip,
+  OriginBadge,
+  BeadPoints,
+  BeadSprintTag,
+  visibleCardLabels,
+} from "@/components/board/bead-card";
 import { CopyableId } from "@/components/copyable-id";
 import { ProjectChip } from "@/components/project-chip";
 import { ALL_PROJECT_ID, displayId, projectOf } from "@/lib/aggregate";
@@ -261,6 +267,7 @@ export function ListView() {
                         onOpenDetail={openDetail}
                         childCount={childCounts.get(b.id) ?? 0}
                         humanAllowlist={humanAllowlist}
+                        activeSprint={filters.sprint}
                       />
                     </React.Fragment>
                   );
@@ -283,6 +290,7 @@ function Row({
   onOpenDetail,
   childCount,
   humanAllowlist,
+  activeSprint,
 }: {
   bead: Bead;
   blocked: boolean;
@@ -292,6 +300,7 @@ function Row({
   onOpenDetail: (id: string) => void;
   childCount: number;
   humanAllowlist: string[];
+  activeSprint: string | null;
 }) {
   const { readOnly, selectedBeadId, selectBead } = useApp();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
@@ -299,7 +308,7 @@ function Row({
     disabled: readOnly,
   });
   const o = beadOrigin(bead, humanAllowlist);
-  const labels = (bead.labels ?? []).filter((l) => l !== "archived").slice(0, 2);
+  const labels = visibleCardLabels(bead.labels);
   const openFromKeyboard = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
@@ -353,14 +362,17 @@ function Row({
         {bead.title}
       </span>
       <ProjectChip bead={bead} />
+      <BeadSprintTag labels={bead.labels} activeSprint={activeSprint} />
       {labels.map((l) => (
         <span
           key={l}
+          data-testid="bead-label"
           className="hidden flex-shrink-0 rounded-md border border-border bg-[var(--surface-2)] px-[6px] py-px font-mono text-[10.5px] text-[var(--text-3)] lg:inline"
         >
           {l}
         </span>
       ))}
+      <BeadPoints labels={bead.labels} className="min-w-[48px] text-right" />
       {/* The epic is shown because it now INFLUENCES the sort order (gh-18):
           a ranking whose reason isn't on screen reads as a bug. */}
       {childCount > 0 && (

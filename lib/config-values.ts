@@ -4,7 +4,8 @@
  * Pure validators for the chain keys of step 3 (`snapshotPath`,
  * `serviceNowHost`, `githubOrgs`), the pipeline repository of step 5 and the
  * ticket-number shape of provisional decision 4, so steps 5 and 6 share one
- * definition, for the Obsidian vault name and for the collection token. Kept
+ * definition, for the Obsidian vault name, for the collection token and for
+ * the renewal command the daily-load screen shows. Kept
  * free of imports so pure scripts can load it directly, like
  * `lib/loopback-url.ts`.
  *
@@ -12,7 +13,8 @@
  * non-empty sentence, as phase 1's `checkWorkDashboardUrl` does. Accepted
  * values are returned as-is, except `checkGithubOrgs`, which returns a copy of
  * the patch's list so the stored value never aliases the caller's array, and
- * `checkObsidianVault`, which returns the trimmed name.
+ * `checkObsidianVault` and `checkWorkRenewCommand`, which return the trimmed
+ * text.
  */
 
 export type StringCheck = { ok: true; value: string } | { ok: false; reason: string };
@@ -233,4 +235,32 @@ export function checkWorkDashboardToken(value: unknown): StringCheck {
     return { ok: false, reason: "Work dashboard token must hold only printable ASCII characters, with no space." };
   }
   return { ok: true, value };
+}
+
+/** Longest renewal command accepted, counted in characters (code points). */
+export const WORK_RENEW_COMMAND_MAX = 200;
+
+/**
+ * Check a candidate renewal command (`workRenewCommand`): the command the
+ * daily-load screen shows when the collector's session expired. It is public
+ * display text, never run by Houston: a string with no control character of
+ * either the C0 or the C1 range, non-empty once trimmed and at most 200
+ * characters. The trimmed value is returned.
+ */
+export function checkWorkRenewCommand(value: unknown): StringCheck {
+  if (typeof value !== "string") {
+    return { ok: false, reason: "Renewal command must be a string." };
+  }
+  // Checked before trimming, so a line break at either end is refused rather than cut.
+  if (/\p{Cc}/u.test(value)) {
+    return { ok: false, reason: "Renewal command must not contain control characters." };
+  }
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return { ok: false, reason: "Renewal command must not be empty." };
+  }
+  if ([...trimmed].length > WORK_RENEW_COMMAND_MAX) {
+    return { ok: false, reason: `Renewal command must be at most ${WORK_RENEW_COMMAND_MAX} characters long.` };
+  }
+  return { ok: true, value: trimmed };
 }
