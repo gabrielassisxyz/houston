@@ -8,6 +8,7 @@ import { checkObsidianVault } from "./config-values";
 import { checkLoopbackServiceUrl } from "./loopback-url";
 import { checkWorkDashboardUrl } from "./loopback-url";
 import { checkGithubOrgs, checkServiceNowHost, checkSnapshotPath, checkPipelineRepo } from "./config-values";
+import { checkWorkDashboardToken } from "./config-values";
 
 /**
  * Local app config (NOT stored in beads). Lives as a small JSON file under the
@@ -80,6 +81,43 @@ export interface AppConfig {
    * one. Absent when unset; `null` is never stored or returned.
    */
   obsidianVault?: string;
+  /**
+   * Shared secret that lets the hub ask the collector for a collection.
+   * Server-only: set in the config file and nowhere else, never part of
+   * `PublicConfig`, and absent from `SaveConfigPatch` so no route can write it.
+   */
+  workDashboardToken?: string;
+}
+
+/**
+ * The keys a page may read. Every answer that carries the config sends this
+ * projection rather than the config itself, so a key added to `AppConfig`
+ * stays on the server until it is named here.
+ */
+export const PUBLIC_CONFIG_KEYS = [
+  "humanActor",
+  "humanAllowlist",
+  "pollIntervalMs",
+  "projects",
+  "orders",
+  "gamification",
+  "humanActorChosen",
+  "workDashboardUrl",
+  "snapshotPath",
+  "serviceNowHost",
+  "githubOrgs",
+  "notesServiceUrl",
+  "obsidianVault",
+] as const satisfies readonly (keyof AppConfig)[];
+
+export type PublicConfig = Pick<AppConfig, (typeof PUBLIC_CONFIG_KEYS)[number]>;
+
+export function publicConfig(cfg: AppConfig): PublicConfig {
+  const projected: Partial<Record<keyof AppConfig, unknown>> = {};
+  for (const key of PUBLIC_CONFIG_KEYS) {
+    if (cfg[key] !== undefined) projected[key] = cfg[key];
+  }
+  return projected as PublicConfig;
 }
 
 /**
@@ -415,6 +453,15 @@ export function getConfig(): AppConfig {
       merged.obsidianVault = checked.value;
     } else {
       console.warn(`[houston] config: obsidianVault ignored: ${checked.reason}`);
+    }
+  }
+
+  if (onDisk && onDisk.workDashboardToken !== undefined) {
+    const checked = checkWorkDashboardToken(onDisk.workDashboardToken);
+    if (checked.ok) {
+      merged.workDashboardToken = checked.value;
+    } else {
+      console.warn(`[houston] config: workDashboardToken ignored: ${checked.reason}`);
     }
   }
 

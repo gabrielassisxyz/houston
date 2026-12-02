@@ -1,4 +1,4 @@
-import { getConfig, saveConfig } from "@/lib/config";
+import { ConfigError, getConfig, publicConfig, saveConfig } from "@/lib/config";
 import { resetStore } from "@/lib/store";
 import { ok, fail } from "@/lib/api";
 import { z } from "zod";
@@ -19,12 +19,18 @@ const patchSchema = z.object({
 });
 
 export async function GET() {
-  return ok(getConfig());
+  return ok(publicConfig(getConfig()));
 }
 
 export async function PUT(req: Request) {
   try {
-    const patch = patchSchema.parse(await req.json());
+    const body: unknown = await req.json();
+    // Checked before the schema: it drops a key it does not know, so a write
+    // naming the token would otherwise answer as if it had worked.
+    if (typeof body === "object" && body !== null && Object.hasOwn(body, "workDashboardToken")) {
+      throw new ConfigError("workDashboardToken is set in the config file only.", "server_only_key");
+    }
+    const patch = patchSchema.parse(body);
     const normalized = {
       ...patch,
       ...(patch.workDashboardUrl === "" || patch.workDashboardUrl === null
@@ -45,7 +51,7 @@ export async function PUT(req: Request) {
     // Actor changes affect write attribution; drop cached stores so the next
     // write picks up the new value.
     resetStore();
-    return ok(next);
+    return ok(publicConfig(next));
   } catch (e) {
     return fail(e);
   }

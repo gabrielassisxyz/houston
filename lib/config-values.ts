@@ -4,8 +4,9 @@
  * Pure validators for the chain keys of step 3 (`snapshotPath`,
  * `serviceNowHost`, `githubOrgs`), the pipeline repository of step 5 and the
  * ticket-number shape of provisional decision 4, so steps 5 and 6 share one
- * definition, and for the Obsidian vault name. Kept free of imports so pure
- * scripts can load it directly, like `lib/loopback-url.ts`.
+ * definition, for the Obsidian vault name and for the collection token. Kept
+ * free of imports so pure scripts can load it directly, like
+ * `lib/loopback-url.ts`.
  *
  * Each answers `{ ok: true, value }` or `{ ok: false, reason }` with a
  * non-empty sentence, as phase 1's `checkWorkDashboardUrl` does. Accepted
@@ -211,6 +212,25 @@ export function checkTicketNumber(value: unknown): StringCheck {
   }
   if (!/^[A-Z]{1,12}[0-9]{1,20}$/.test(value)) {
     return { ok: false, reason: "Ticket number must be 1 to 12 uppercase letters followed by 1 to 20 digits." };
+  }
+  return { ok: true, value };
+}
+
+/**
+ * Check a candidate collection token (`workDashboardToken`): 16 to 256
+ * characters, each printable ASCII from `!` (0x21) to `~` (0x7E). A space is
+ * refused because it does not survive an HTTP header. No reason quotes the
+ * value: it is a secret, and the reason is printed in the startup warning.
+ */
+export function checkWorkDashboardToken(value: unknown): StringCheck {
+  if (typeof value !== "string") {
+    return { ok: false, reason: "Work dashboard token must be a string." };
+  }
+  if (value.length < 16 || value.length > 256) {
+    return { ok: false, reason: "Work dashboard token must be 16 to 256 characters long." };
+  }
+  if (!/^[\x21-\x7E]+$/.test(value)) {
+    return { ok: false, reason: "Work dashboard token must hold only printable ASCII characters, with no space." };
   }
   return { ok: true, value };
 }
