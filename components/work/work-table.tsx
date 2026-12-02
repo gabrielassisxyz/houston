@@ -11,6 +11,7 @@ export function WorkTable({
   columns,
   template,
   minWidth,
+  align,
   children,
 }: {
   label: string;
@@ -19,6 +20,8 @@ export function WorkTable({
   template: string;
   /** Width under which the table scrolls sideways, for example 1108. */
   minWidth: number;
+  /** Per column; a column of numbers is set to `end`, as its cells are. */
+  align?: readonly ("start" | "end")[];
   children: React.ReactNode;
 }) {
   return (
@@ -30,8 +33,8 @@ export function WorkTable({
             className="grid gap-4 px-2 pb-2 text-[11.5px] font-medium text-[var(--text-2)]"
             style={{ gridTemplateColumns: template }}
           >
-            {columns.map((column) => (
-              <div key={column} role="columnheader">
+            {columns.map((column, index) => (
+              <div key={column} role="columnheader" className={cn(align?.[index] === "end" && "text-right")}>
                 {column}
               </div>
             ))}
@@ -90,10 +93,21 @@ export function WorkTableRow({
   );
 }
 
-/** A cell; `mono` for numbers and the times as exported. */
-export function WorkTableCell({ mono = false, children }: { mono?: boolean; children: React.ReactNode }) {
+/** A cell; `mono` for numbers and the times as exported, `end` for a column of numbers. */
+export function WorkTableCell({
+  mono = false,
+  align = "start",
+  children,
+}: {
+  mono?: boolean;
+  align?: "start" | "end";
+  children: React.ReactNode;
+}) {
   return (
-    <div role="cell" className={cn("min-w-0", mono && "font-mono text-[12px] tabular-nums")}>
+    <div
+      role="cell"
+      className={cn("min-w-0", mono && "font-mono text-[12px] tabular-nums", align === "end" && "text-right")}
+    >
       {children}
     </div>
   );

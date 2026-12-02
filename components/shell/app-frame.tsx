@@ -43,6 +43,7 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/work/tracker") return "/work/tracker";
   if (pathname === "/work/draft") return "/work/draft";
   if (pathname === "/work/pipeline") return "/work/pipeline";
+  if (pathname === "/work/observability") return "/work/observability";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
   return null;
@@ -273,6 +274,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
         { href: "/work/tracker", label: "Work tracker", lang: true },
         { href: "/work/draft", label: "Preparar item", lang: true },
         { href: "/work/pipeline", label: "Esteira", lang: true },
+        { href: "/work/observability", label: "Observabilidade", lang: true },
       ]
     : [];
 
