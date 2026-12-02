@@ -26,12 +26,18 @@ interface Draft {
 
 function draftOf(sprint: Sprint | null): Draft {
   if (!sprint) return { name: "", start: "", end: "", capacity: "" };
-  return { name: sprint.name, start: sprint.start, end: sprint.end, capacity: String(sprint.capacity) };
+  return {
+    name: sprint.name,
+    start: sprint.start,
+    end: sprint.end,
+    capacity: sprint.capacity === null ? "" : String(sprint.capacity),
+  };
 }
 
-// The capacity field is text so that "1.5" and "" reach the check instead of being coerced away.
-function parseCapacity(text: string): number {
-  return text.trim() === "" ? Number.NaN : Number(text);
+// The capacity field is text so that "1.5" reaches the check instead of being coerced away,
+// and an empty field means no capacity limit (null).
+function parseCapacity(text: string): number | null {
+  return text.trim() === "" ? null : Number(text);
 }
 
 /** The same rules the server applies, as one message per field. */
