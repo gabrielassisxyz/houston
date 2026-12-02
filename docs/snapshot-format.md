@@ -7,7 +7,7 @@ and field field by field, with its kind and the screen that reads it. The presen
 check `scripts/check-snapshot-contract.mjs` prints which of these a given file
 carries, as names and counts only.
 
-Where this document and the code differ, the code is right. The reader today is
+The reader today is
 `lib/snapshot-format.ts`. It reads nine sources and ignores every other top-level
 key. The chain of the bead drawer reads the same nine through `lib/chain.ts` and is
 in use today, so a rule that drops records does not land before the real file is
@@ -65,12 +65,13 @@ makes the source incomplete.
 
 ## Top level
 
-Kinds: object for `sources` and `comparison`, text for `generated_at`, integer for
+Kinds: object for `sources` and `comparison`, instant for `generated_at`, integer for
 `schema_version`. Every other top-level key is ignored by today's reader.
 
 - `schema_version`: number, required, always `1`. Read by the snapshot summary and
   detail routes and by the snapshot hook. A file without it is unreadable.
-- `generated_at`: instant, required by the contract, absent from the real file
+- `generated_at`: instant, which today's reader ignores with every other top-level
+  key, absent from the real file
   today. Written by the exporter as the instant the file was written. Read by the
   snapshot summary and detail routes and by the status and comparison modules.
   The comparison block's `snapshot_at` must be the same instant, compared as
@@ -295,6 +296,8 @@ Each record is `{service: text, metrics: object}` with up to four metrics:
   Ten errors in a half-hour bucket are written as 20.
 - `latency_p95_ms`: milliseconds.
 
+A negative value drops its metric; an `end_at` that is not an instant drops the series.
+
 Each metric is a list of at most 48 numbers or nulls, oldest first, the last one
 ending at `end_at`. A null is a bucket with no reading. A metric that is absent
 is not collected. The current value is the last non-null. The peak is the
@@ -334,11 +337,16 @@ summary and detail routes and by the status and comparison modules.
 }
 ```
 
-- `reference` is `yesterday`, `previous` or null.
-- `kind` is `new`, `changed` or `same`.
-- `changed` lists, in order, any of `state`, `priority`, `group` or `assignee`.
-- An entry whose key is not in the source's records is ignored.
-- A source missing from `sources`, or with `available` false, has no comparison.
+- `reference`: closed text or null, one of `yesterday`, `previous` or `null`.
+- `available`: boolean. A source missing from `sources`, or with `available`
+  false, has no comparison.
+- `records`: object mapping each record key to its comparison entry. An entry
+  whose key is not in the source's records is ignored.
+- `left`: list of `{key: text, label: text}`.
+- `kind`: closed text, one of `new`, `changed` or `same`.
+- `changed`: list of closed text, in order, any of `state`, `priority`, `group`
+  or `assignee`.
+- `chronic`: boolean.
 - The block's `snapshot_at` must be the same instant as the file's
   `generated_at`, compared as instants and not as text, so two offsets of one
   moment agree. If it is not, the whole block is ignored.
@@ -372,11 +380,11 @@ reading found. The names on the left are the real file's.
 | pipeline runs: the known-warning flag, whose field name is omitted here | `known_warning` |
 | pipeline: the budget issue has `limit` only | `used` beside it, when the collector knows it |
 | `daily_load`: a list of one summary record and five day records | the object above: `summary`, `days`, `dispatch`, `alarms`, `dispatch_expected` |
-| the summary's count of failures and window start | `failures`, their count, and `failures_since` |
-| the summary's rules and alarms | `dispatch` and `alarms`, ordered label and value pairs ready to display |
-| the summary's trigger and schedule counts | two more pairs of `dispatch` |
-| the summary's expected-load flag | not in the contract: `day_status` already says not expected |
-| a day's duration in seconds | not in the contract: the hub computes it from the two instants |
+| the summary's `sfn_failures` and `sfn_window_start` | `failures`, their count, and `failures_since` |
+| the summary's `rules` and `alarms` | `dispatch` and `alarms`, ordered `{label, value}` pairs ready to display |
+| the summary's `glue_trigger_count` and `scheduler_schedule_count` | two more pairs of `dispatch` |
+| the summary's `load_expected` | not in the contract: `day_status` already says `not_expected` |
+| a day's `duration_seconds` | not in the contract: the hub computes it from the two instants |
 | a day's `state` | the day's `state`, unchanged |
 
 Unchanged: `key`, `number`, `title`, `state`, `link`, `sprint`, `record_type`,
