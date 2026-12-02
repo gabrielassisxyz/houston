@@ -92,7 +92,7 @@ const sidebar = () => page.locator('aside[aria-label="Navegação principal"]:vi
 const stripNav = () => page.locator('nav[aria-label="Principal"]:visible').last();
 const anySidebar = () => page.locator('aside[aria-label="Navegação principal"]:visible');
 const bannerButton = () => page.getByRole("button", { name: "Read Only Mode", exact: true });
-const currentLinks = () => page.locator('[aria-current="page"]:visible');
+const currentLinks = () => page.locator('aside[aria-label="Navegação principal"]:visible [aria-current="page"], nav[aria-label="Principal"]:visible [aria-current="page"]');
 
 async function checkNoDocOverflow(label) {
   const dims = await page.evaluate(() => ({ client: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
@@ -156,9 +156,7 @@ try {
   assert.equal(await page.getByRole("button", { name: "Expandir a navegação", exact: true }).count(), 0, "no expand off the board area");
   assert.equal(await page.getByRole("button", { name: "Recolher", exact: true }).count(), 0, "no Recolher off the board area");
   assert.equal(await page.getByRole("link", { name: "Sprints", exact: true }).first().getAttribute("aria-current"), "page", "Sprints active on /sprints");
-  // The sprints shells still mount their own banner (not in this bead's
-  // Edits list; reported): the count there is two, so the one-banner check
-  // runs on the routes this bead owns. See the lane report.
+  assert.equal(await bannerButton().count(), 1, "one banner on /sprints");
   await page.goto(`${base}/search`);
   await page.locator('main[aria-label="Busca"]').waitFor();
   assert.equal(await bannerButton().count(), 1, "one banner on /search");

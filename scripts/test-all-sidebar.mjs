@@ -1,9 +1,9 @@
 // The page over every project at /all inside the navigation frame: the board
-// content for every project, the reduced header, and the frame's rail (the
-// board area) with the requests the page makes. The old per-project sidebar
-// with its view buttons, switcher and resize is gone; the frame owns the
-// navigation. Every /api/ response comes from fixtures through page.route,
-// which also records each request so the test can say what the page asked for.
+// content for every project, the board's second column (switcher, views,
+// Sprints link, no header of its own), and the frame's rail (the board area)
+// with the requests the page makes. Every /api/ response comes from fixtures
+// through page.route, which also records each request so the test can say
+// what the page asked for.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
@@ -72,13 +72,10 @@ async function openScenario(url, { width = 1500, readOnly = false, configured = 
   await page.route("**/api/all/beads/stream", (route) => route.abort());
   const ownList = "**/api/p/*/beads";
   await page.route(ownList, (route) => route.fulfill({ json: { beads: [], meta: { kind: "br", ...META } } }));
-  await page.route("**/api/*/order", (route) => route.fulfill({ json: { orders: {} } }));
-  await page.route("**/api/*/activity", (route) => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/**/order", (route) => route.fulfill({ json: { orders: {} } }));
+  await page.route("**/api/**/activity", (route) => route.fulfill({ json: { items: [] } }));
   await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
   await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
-  // Record every API request with the page that made it.
-  const origRoute = "**/api/**";
-  void origRoute;
   page.on("request", (req) => {
     const u = req.url();
     if (!u.includes("/api/")) return;
@@ -104,6 +101,7 @@ async function eventually(check, label, timeout = 5000) {
 
 const card = (id) => page.locator(`[data-keyboard-bead-id="${id}"]`);
 const frameAside = () => page.locator('aside[aria-label="Navegação principal"]:visible');
+const boardColumn = () => page.locator('aside[aria-label="Board navigation"]:visible');
 
 function fromAll(state) {
   return state.requests.filter((r) => r.from === "/all");
@@ -125,8 +123,14 @@ try {
   assert.equal(Math.round((await frameAside().boundingBox()).width), 52, "rail on /all");
   assert.equal(await page.getByRole("button", { name: "Expandir a navegação", exact: true }).count(), 1, "expand button on the rail");
 
-  step = "reduced header";
-  await page.getByRole("heading", { name: "All projects", exact: true }).waitFor();
+  step = "second column, no header";
+  await boardColumn().waitFor();
+  assert.equal(await page.getByRole("heading", { name: "All projects", exact: true }).count(), 0, "no header of its own");
+  assert.equal(await boardColumn().getByRole("button", { name: /^Select project, current project/ }).count(), 1, "switcher in the second column");
+  for (const name of ["Board", "List", "Epics"]) {
+    assert.equal(await boardColumn().getByRole("button", { name }).count(), 1, `second column has ${name}`);
+  }
+  assert.equal(await boardColumn().getByRole("link", { name: "Sprints", exact: true }).count(), 1, "Sprints link at the bottom");
   checkRequests(scenario.state, "desktop");
   await scenario.context.close();
 
@@ -170,7 +174,7 @@ try {
   assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible').getByRole("link", { name: "Busca", exact: true }).count(), 0, "no Busca link when unconfigured");
   await scenario.context.close();
 
-  console.log("PASS all projects in the frame: rail, header, requests, destinations, read-only");
+  console.log("PASS all projects in the frame: rail, second column, requests, destinations, read-only");
 } catch (error) {
   console.error(`FAIL at step "${step}": ${error.stack ?? error}`);
   process.exitCode = 1;

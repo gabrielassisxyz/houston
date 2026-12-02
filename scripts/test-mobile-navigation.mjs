@@ -43,10 +43,7 @@ async function mobileCheck(width) {
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
   try {
     await stubFrame(page);
-    // The project board hydrates cleanly on desktop; on a narrow viewport it
-    // trips a hydration mismatch that belongs to the board, not the frame, so
-    // the strip is proved on /all, which shares the board area and the strip.
-    await page.goto(`${base}/all`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${base}/p/demo`, { waitUntil: "domcontentloaded" });
     await page.locator('aside[aria-label="Navegação principal"]:visible').waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
     assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible').count(), 0, `${width}px no sidebar`);
     assert.equal(await page.getByRole("button", { name: "Open navigation and project menu" }).count(), 0, `${width}px no menu button`);
