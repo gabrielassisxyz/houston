@@ -266,7 +266,7 @@ try {
   );
   assert.equal(
     await w48.getByRole("link", { name: "Open Sprint W48 on the board", exact: true }).getAttribute("href"),
-    "/all?label=sprint%3A2026-11-24&done=all",
+    "/all?sprint=2026-11-24&done=all",
   );
   assert.equal(await w48.getByRole("link", { name: "Plan", exact: true }).getAttribute("href"), "/sprints/2026-11-24");
   assert.equal(await w48.getByRole("button", { name: "Add beads to Sprint W48", exact: true }).count(), 1);
