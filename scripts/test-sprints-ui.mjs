@@ -98,8 +98,9 @@ async function openScenario({
   holdBeads = false,
   onClose = null,
   fixedTime = "2026-11-25T12:00:00Z",
+  timezoneId = undefined,
 } = {}) {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 960 } });
+  const context = await browser.newContext({ viewport: { width: 1360, height: 960 }, timezoneId });
   if (readOnlyCookie) {
     const res = await context.request.put(`${base}/api/viewer-mode`, { data: { readOnly: true } });
     assert.equal(res.status(), 200, "set viewer-mode cookie to read-only");
@@ -388,6 +389,15 @@ try {
   assert.equal(await createRow().getByLabel("New sprint end date").inputValue(), "2026-12-06");
   await s.context.close();
 
+  // "Today" is the viewer's calendar date. 01:30 UTC on a Monday is still Sunday evening at
+  // -03:00, so the next Monday is the next day; read in UTC it would be a week later.
+  step = "suggestion with no sprints uses the local date, not the UTC one";
+  s = await openScenario({ sprints: [], fixedTime: "2026-11-30T01:30:00Z", timezoneId: "America/Sao_Paulo" });
+  await createRow().waitFor();
+  assert.equal(await createRow().getByLabel("New sprint start date").inputValue(), "2026-11-30", "Sunday 22:30 at -03:00 suggests the next day");
+  assert.equal(await createRow().getByLabel("New sprint end date").inputValue(), "2026-12-06");
+  await s.context.close();
+
   step = "suggestion tie-break on latest end -> sprint that starts last";
   s = await openScenario({
     sprints: [
@@ -409,6 +419,14 @@ try {
   assert.equal(await createRow().getByLabel("New sprint name").inputValue(), "Sprint 2026-11-30");
   assert.equal(await createRow().getByLabel("New sprint start date").inputValue(), "2026-11-30");
   assert.equal(await createRow().getByLabel("New sprint end date").inputValue(), "2026-11-30");
+  await s.context.close();
+
+  step = "suggestion from a sprint named by its date -> Sprint <new start>, not a raised day";
+  s = await openScenario({
+    sprints: [sprint("2026-11-30", "Sprint 2026-11-30", "planned", { end: "2026-11-30", capacity: 5 })],
+  });
+  await createRow().waitFor();
+  assert.equal(await createRow().getByLabel("New sprint name").inputValue(), "Sprint 2026-12-01", "a dated name is not raised to 2026-11-31");
   await s.context.close();
 
   step = "inline create submits blank capacity as null, advances suggestion, and shows server duplicate refusal";

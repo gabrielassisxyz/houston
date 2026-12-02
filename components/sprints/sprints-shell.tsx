@@ -128,7 +128,10 @@ function suggestNextSprint(sprints: readonly Sprint[], today: string): SprintDra
   const start = addDays(source.end, 1);
   const length = Math.max(1, daysInclusive(source.start, source.end));
   const end = addDays(start, length - 1);
-  const trailing = source.name.trimEnd().match(/^(.*?)(\d+)$/);
+  // A name ending in a date is one this row suggested ("Sprint <start date>"). Raising its
+  // last digits would name a day that does not exist, so it takes the new start instead.
+  const dated = /\d{4}-\d{2}-\d{2}$/.test(source.name.trimEnd());
+  const trailing = dated ? null : source.name.trimEnd().match(/^(.*?)(\d+)$/);
   const name = trailing
     ? `${trailing[1]}${String(Number(trailing[2]) + 1).padStart(trailing[2].length, "0")}`
     : `Sprint ${start}`;
