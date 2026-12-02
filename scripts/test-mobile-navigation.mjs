@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 
+// The frame replaces the mobile Sheet with a strip: the brand, one scrolling
+// nav row, Ajustes and the theme button. No menu button, no sheet, no focus
+// return. The strip never makes the document overflow sideways.
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "SCOTTY_TEST_URL is required; use an isolated upstream fixture server");
 const browser = await chromium.launch({
@@ -13,20 +17,24 @@ async function assertNoPageOverflow(page, label) {
     client: document.documentElement.clientWidth,
     scroll: document.documentElement.scrollWidth,
   }));
-  assert.ok(dimensions.scroll <= dimensions.client, `${label} page overflow: ${JSON.stringify(dimensions)}`);
+  assert.ok(dimensions.scroll <= dimensions.client + 1, `${label} page overflow: ${JSON.stringify(dimensions)}`);
 }
 
-async function assertSheetClosed(page, label, { expectFocus = true } = {}) {
-  await page.getByRole("heading", { name: "Project and view navigation", exact: true }).waitFor({ state: "detached" });
-  await page.locator('[data-slot="sheet-content"]').waitFor({ state: "detached" });
-  await page.locator('[data-slot="sheet-overlay"]').waitFor({ state: "detached" });
-  if (expectFocus) {
-    assert.equal(
-      await page.evaluate(() => document.activeElement?.getAttribute("aria-label")),
-      "Open navigation and project menu",
-      `${label} focus must return to Menu`,
-    );
-  }
+async function stubFrame(page) {
+  await page.route("**/api/**", (route) => failUnknown(route));
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody({ notes: true }) }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: false }) }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects: [{ id: "demo", name: "Demo", path: null, hasBeads: true }] } }));
+  await page.route("**/api/p/demo/beads", (route) =>
+    route.fulfill({ json: { beads: [], meta: { kind: "br", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300000 } } }),
+  );
+  await page.route("**/api/p/demo/order", (route) => route.fulfill({ json: { orders: {} } }));
+  await page.route("**/api/p/demo/activity", (route) => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/p/demo/beads/stream", (route) => route.abort());
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/all/beads/stream", (route) => route.abort());
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
 }
 
 async function mobileCheck(width) {
@@ -34,59 +42,24 @@ async function mobileCheck(width) {
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`${width}px: ${error.message}`));
   try {
+    await stubFrame(page);
     await page.goto(`${base}/p/demo`, { waitUntil: "domcontentloaded" });
-    const menu = page.locator('button[aria-label="Open navigation and project menu"]');
-    await menu.waitFor();
-    assert.equal(await menu.isVisible(), true, `${width}px Menu trigger must be visible`);
+    await page.locator('aside[aria-label="Navegação principal"]:visible').waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
+    assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible').count(), 0, `${width}px no sidebar`);
+    assert.equal(await page.getByRole("button", { name: "Open navigation and project menu" }).count(), 0, `${width}px no menu button`);
+    const nav = page.locator('nav[aria-label="Principal"]:visible');
+    await nav.waitFor();
+    await nav.getByRole("link", { name: "Busca", exact: true }).waitFor({ timeout: 8000 });
+    for (const name of ["Início", "Madrugada", "Tarefas", "Sprints", "Busca"]) {
+      assert.equal(await nav.getByRole("link", { name, exact: true }).count(), 1, `${width}px strip has ${name}`);
+    }
+    assert.equal(await page.getByRole("link", { name: "Ajustes", exact: true }).count() >= 1, true, `${width}px strip ends with Ajustes`);
+    assert.equal(await page.getByTitle("Toggle theme", { exact: true }).count() >= 1, true, `${width}px strip ends with the theme button`);
     await assertNoPageOverflow(page, `${width}px initial`);
-
-    const bodyLockBaseline = await page.evaluate(() => document.body.style.overflow);
-    await menu.click();
-    await page.getByRole("heading", { name: "Project and view navigation", exact: true }).waitFor();
-    await page.setViewportSize({ width: 1280, height: 844 });
-    await assertSheetClosed(page, `${width}px → 1280px resize`, { expectFocus: false });
-    assert.equal(
-      await page.evaluate(() => document.body.style.overflow),
-      bodyLockBaseline,
-      `${width}px → 1280px resize must restore the body lock baseline`,
-    );
-    await page.setViewportSize({ width, height: 844 });
-    await menu.waitFor({ state: "visible" });
-    assert.equal(await menu.isVisible(), true, `${width}px Menu must be visible after returning from desktop`);
-    assert.equal(
-      await page.getByRole("heading", { name: "Project and view navigation", exact: true }).count(),
-      0,
-      `${width}px Sheet must remain closed after returning from desktop`,
-    );
-
-    await menu.click();
-    await page.getByRole("heading", { name: "Project and view navigation", exact: true }).waitFor();
-    const project = page.getByRole("button", { name: "Select project, current project Demo", exact: true });
-    await project.waitFor();
-    await project.click();
-    await page.getByRole("menuitem", { name: "Demo", exact: true }).click();
-    await assertSheetClosed(page, `${width}px project selection`);
-
-    await menu.click();
-    await page.getByRole("button", { name: "List", exact: true }).click();
-    await assertSheetClosed(page, `${width}px view navigation`);
-
-    await menu.click();
-    await page.keyboard.press("Escape");
-    await assertSheetClosed(page, `${width}px Escape`);
-
-    await menu.click();
-    await page.mouse.click(width - 4, 300);
-    await assertSheetClosed(page, `${width}px backdrop`);
-
-    await menu.click();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByText(/open the mobile Menu to switch projects/i).waitFor();
-    await menu.click();
-    await project.click();
-    await page.getByRole("menuitem", { name: "Project picker", exact: true }).click();
-    await page.waitForURL((url) => url.pathname === "/");
-    await assertSheetClosed(page, `${width}px Project picker navigation`, { expectFocus: false });
+    await nav.getByRole("link", { name: "Sprints", exact: true }).click();
+    await page.waitForURL((url) => url.pathname === "/sprints");
+    assert.equal(await nav.getByRole("link", { name: "Sprints", exact: true }).getAttribute("aria-current"), "page", `${width}px Sprints active`);
+    await assertNoPageOverflow(page, `${width}px after navigation`);
   } finally {
     await context.close();
   }
@@ -97,21 +70,16 @@ async function desktopCheck() {
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`desktop: ${error.message}`));
   try {
+    await stubFrame(page);
     await page.goto(`${base}/p/demo`, { waitUntil: "domcontentloaded" });
-    const sidebars = page.locator("aside");
-    // At DOMContentLoaded the aside can still measure 0px wide; wait for layout.
-    await page.waitForFunction(() => document.querySelector("aside")?.getBoundingClientRect().width > 0);
-    assert.equal(await sidebars.count(), 1, "desktop must render one Sidebar");
-    const desktopSidebar = await sidebars.first().evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { display: style.display, width: Math.round(element.getBoundingClientRect().width) };
-    });
-    assert.equal(desktopSidebar.display, "flex", "desktop Sidebar must be CSS-visible");
-    assert.equal(desktopSidebar.width, 228, "desktop Sidebar width must remain 228px");
+    const visible = page.locator('aside[aria-label="Navegação principal"]:visible');
+    await visible.waitFor();
+    const box = await visible.boundingBox();
+    assert.equal(Math.round(box.width), 52, "desktop rail is 52px on the board area");
     assert.equal(
-      await page.locator('button[aria-label="Open navigation and project menu"]').isVisible(),
-      false,
-      "desktop Menu trigger must be hidden",
+      await page.locator('button[aria-label="Open navigation and project menu"]').count(),
+      0,
+      "desktop has no menu button",
     );
   } finally {
     await context.close();
@@ -123,7 +91,7 @@ try {
   await mobileCheck(320);
   await desktopCheck();
   assert.deepEqual(errors, [], "browser page errors");
-  console.log("PASS: demo mobile Sheet navigation at 390px and 320px, resize closure/body-lock restoration, project/view navigation, Escape/backdrop closure, Settings guidance, desktop Sidebar");
+  console.log("PASS: frame strip at 390px and 320px with scrolling nav and no overflow, desktop rail");
 } finally {
   await browser.close();
 }

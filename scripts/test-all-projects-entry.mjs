@@ -1,7 +1,8 @@
-// Entry points to /all: a launcher card and a project-switcher item, both shown only with two or
-// more registered projects (the built-in demo does not count). The project list and every project
-// and all-projects API response are answered from fixtures through page.route, so the project the
-// server registered from its own checkout is never opened.
+// Entry points to /all: a launcher card (only with two or more registered
+// projects, the built-in demo does not count) and a project-switcher item
+// that is always there. The project list and every project and all-projects
+// API response are answered from fixtures through page.route, so the project
+// the server registered from its own checkout is never opened.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
@@ -9,7 +10,8 @@ import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBo
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
 
-// GET /api/projects always lists the built-in demo first, then the registered projects.
+// GET /api/projects lists the registered projects; the Demo keeps its route
+// and store but is unlisted.
 const demo = { id: "demo", name: "Demo", path: null, hasBeads: true };
 const registered = (id, name) => ({ id, name, path: `/fixture/${id}`, hasBeads: true });
 const alpha = registered("alpha", "Alpha App");
@@ -59,7 +61,7 @@ async function installFixtures(context) {
 }
 
 const launcherCard = () => page.getByRole("button", { name: /^All projects/ });
-const switcherItem = () => page.getByRole("menuitem", { name: "All projects", exact: true });
+const switcherItem = () => page.getByRole("menuitem", { name: "All projects" });
 
 async function openLauncher(list) {
   projects = list;
@@ -74,7 +76,7 @@ async function openSwitcher(list) {
   await page.goto(`${base}/p/alpha`);
   const trigger = page.getByRole("button", { name: /^Select project, current project/ }).first();
   await trigger.click();
-  await page.getByRole("menuitem", { name: "Project picker", exact: true }).waitFor();
+  await page.getByRole("menuitem", { name: "All projects" }).first().waitFor();
 }
 
 try {
@@ -107,28 +109,28 @@ try {
   await openLauncher([demo, alpha]);
   assert.equal(await launcherCard().count(), 0, "demo plus one project does not reach two");
 
-  // Switcher, two registered projects: both items, each going to its own place.
+  // Switcher, two registered projects: All projects is there, with no Demo,
+  // no Sprints and no Project picker, and it goes to /all.
   await openSwitcher([demo, alpha, beta]);
   assert.equal(await switcherItem().count(), 1, "switcher lists All projects with two projects");
   assert.equal(
     await page.getByRole("menuitem", { name: "Project picker", exact: true }).count(),
-    1,
-    "switcher lists Project picker",
+    0,
+    "switcher has no Project picker",
   );
+  assert.equal(await page.getByRole("menuitem", { name: /^Demo/ }).count(), 0, "switcher has no Demo");
+  assert.equal(await page.getByRole("menuitem", { name: "Sprints", exact: true }).count(), 0, "switcher has no Sprints");
   await switcherItem().click();
   await page.waitForURL((url) => url.pathname === "/all");
 
-  await openSwitcher([demo, alpha, beta]);
-  await page.getByRole("menuitem", { name: "Project picker", exact: true }).click();
-  await page.waitForURL((url) => url.pathname === "/");
-
-  // Switcher, one registered project and none: no entry, the picker stays.
+  // Switcher, one registered project and none: All projects is still there.
   for (const [label, list] of [
     ["no project", [demo]],
     ["one project", [demo, alpha]],
   ]) {
     await openSwitcher(list);
-    assert.equal(await switcherItem().count(), 0, `switcher has no All projects item with ${label}`);
+    assert.equal(await switcherItem().count(), 1, `switcher still has All projects with ${label}`);
+    assert.equal(await page.getByRole("menuitem", { name: /^Demo/ }).count(), 0, `no Demo with ${label}`);
     await page.keyboard.press("Escape");
   }
 
@@ -139,7 +141,7 @@ try {
     [],
     "every tracker API request was answered from a fixture",
   );
-  console.log("PASS: All projects card and switcher item appear only with two registered projects, navigate to /all; Project picker leads to /");
+  console.log("PASS: All projects card appears only with two registered projects and navigates to /all; the switcher always lists All projects with no Demo, Sprints or Project picker");
 } catch (error) {
   console.error({ url: page?.url(), body: page ? (await page.locator("body").innerText()).slice(0, 3000) : "" });
   throw error;

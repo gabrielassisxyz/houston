@@ -14,18 +14,19 @@ import {
 } from "@/lib/aggregate";
 import { makeIndex } from "@/lib/beads-view";
 import { filtersFromSearchParams } from "@/lib/filters";
-import { allProjectsViews, type View } from "@/lib/views";
 import { useAllBeads, useAllBeadsStream } from "@/hooks/use-all-beads";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
+import { useHydrated } from "@/components/shell/frame-capabilities";
 import { AppProvider } from "@/components/app-context";
 import { Board } from "@/components/board/board";
 import { ListView } from "@/components/list-view";
 import { EpicsView } from "@/components/epics-view";
 import { BeadDetailDrawer } from "@/components/bead-detail-drawer";
 import { CreateBeadModal } from "@/components/create-bead-modal";
-import { ReadOnlyBanner } from "@/components/read-only-banner";
-import { MobileSidebar, Sidebar } from "@/components/sidebar";
+import { Sidebar } from "@/components/sidebar";
+import { allProjectsViews } from "@/lib/views";
+import type { View } from "@/components/app-context";
 import { SprintBoardBar } from "@/components/sprints/sprint-board-bar";
 import { ProjectChooser, type ProjectChoice } from "@/components/project-chooser";
 import {
@@ -36,7 +37,6 @@ import {
 
 const MAX_TRAIL = 25;
 
-const ALL_VIEWS = allProjectsViews();
 type AllView = "board" | "list" | "epics";
 
 function viewOf(requested: string | null): AllView {
@@ -227,13 +227,6 @@ function FailedNotice({ failed }: { failed: FailedProject[] }) {
 }
 
 /** The views and the ways out are the sidebar's, as on a project's page. */
-function Header() {
-  return (
-    <header className="flex shrink-0 items-center gap-4 border-b border-border bg-[var(--surface)] px-4 py-2">
-      <h1 className="text-[14px] font-semibold text-[var(--text)]">All projects</h1>
-    </header>
-  );
-}
 
 export function AllProjectsShell() {
   const { searchParams, updateUrl } = useUrlState();
@@ -281,9 +274,11 @@ export function AllProjectsShell() {
     [closeTrail, updateUrl],
   );
 
+  const hydrated = useHydrated();
   const viewer = useViewerMode();
-  // Until the mode is known the page behaves as read-only, as the project page does.
-  const readOnly = viewer.data?.readOnly ?? true;
+  // Until hydration finishes and the mode is known the page behaves as read-only,
+  // matching SSR even when the frame's banner already populated the cache.
+  const readOnly = hydrated ? (viewer.data?.readOnly ?? true) : true;
   const [intent, setIntent] = React.useState<CreateIntent>(NO_INTENT);
   const [intentMode, setIntentMode] = React.useState(readOnly);
   if (intentMode !== readOnly) {
@@ -333,14 +328,6 @@ export function AllProjectsShell() {
   const errorMessage = error ? (error as Error).message : undefined;
   const humanAllowlist = data?.meta.humanAllowlist ?? [];
   const handlers = { humanAllowlist, readOnly, selectBead, openDetail, pushDetail, openEpic, openCreate };
-  // This page's context carries no project meta, so the actor's name is handed over.
-  const sidebar = {
-    view,
-    onView: setView,
-    projectId: ALL_PROJECT_ID,
-    views: ALL_VIEWS,
-    actorName: data?.meta.humanActor,
-  };
 
   return (
     <AppProvider
@@ -361,13 +348,10 @@ export function AllProjectsShell() {
         doneWindowDefault: "none",
       }}
     >
-      <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-        <ReadOnlyBanner />
-        <MobileSidebar {...sidebar} />
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar {...sidebar} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <Header />
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground text-sm">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[900px]:flex-row">
+          <Sidebar view={view} onView={setView} projectId={ALL_PROJECT_ID} views={allProjectsViews()} />
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {/* The epics view obeys no filter here, so it is never the view of one sprint. */}
             {view !== "epics" && <SprintBoardBar />}
             <FailedNotice failed={failed} />

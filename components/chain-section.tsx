@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useChain } from "@/hooks/use-chain";
-import { useCapabilities } from "@/hooks/use-capabilities";
+import { useFrameCapabilities } from "@/components/shell/frame-capabilities";
 import { obsidianLink } from "@/lib/obsidian-link";
 import type {
   Chain,
@@ -409,14 +409,14 @@ export function ChainSection({
   enabled?: boolean;
 }) {
   const query = useChain(projectId, beadId, enabled);
-  const caps = useCapabilities();
+  const { caps, isPending } = useFrameCapabilities();
   // With `chain` false there is no snapshot to confirm anything, so only the
   // notes part is shown, without the tracker and pipeline items. While the
   // capabilities read is pending the full chain is shown, as before.
-  const chainEnabled = caps.data ? caps.data.chain === true : true;
+  const chainEnabled = isPending ? true : caps.chain === true;
   // The vault name comes from capabilities, never from the config file
   // directly: without it the path is shown as plain text.
-  const vault = caps.data?.obsidianVault ?? null;
+  const vault = caps.obsidianVault ?? null;
   const empty = query.data
     ? chainEnabled
       ? isEmptyChain(query.data)

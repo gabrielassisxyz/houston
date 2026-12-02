@@ -1,8 +1,10 @@
-// Entry points to /sprints: a launcher card (one or more registered projects, after the
-// all-projects card), a project-switcher item (one or more recent projects) and a link in the
-// header of /all. The project list and every project and all-projects API response are answered
-// from fixtures through page.route, so the project the server registered from its own checkout is
-// never opened. Requests are counted before each click: the entries themselves fetch nothing.
+// Entry points to /sprints: a launcher card (one or more registered projects,
+// after the all-projects card) and a link in the board's second column. The
+// switcher carries no Sprints item. The project list and every project and
+// all-projects API response are answered from fixtures through page.route,
+// so the project the server registered from its own checkout is never
+// opened. Requests are counted before each click: the entries themselves
+// fetch nothing.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { capabilitiesBody, viewerModeBody, snapshotBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
@@ -60,7 +62,6 @@ async function installFixtures(context) {
 }
 
 const sprintsCard = () => page.getByRole("button", { name: /^Sprints/ });
-const switcherItem = () => page.getByRole("menuitem", { name: "Sprints", exact: true });
 const atSprints = (url) => url.pathname === "/sprints";
 // Requests the shell makes on its own and that read no tracker.
 const shell = /\/api\/viewer-mode(\?|$)/;
@@ -81,7 +82,7 @@ async function openSwitcher(list) {
   await page.goto(`${base}/p/alpha`);
   const trigger = page.getByRole("button", { name: /^Select project, current project/ }).first();
   await trigger.click();
-  await page.getByRole("menuitem", { name: "Project picker", exact: true }).waitFor();
+  await page.getByRole("menuitem", { name: "All projects" }).first().waitFor();
 }
 
 try {
@@ -108,32 +109,23 @@ try {
   assert.match(cards[1], /^Sprints/, "the Sprints card follows the all-projects card");
   assert.equal(await sprintsCard().count(), 1, "exactly one Sprints card with two projects");
 
-  // Switcher, one recent project: the item shows and leads to /sprints.
+  // Switcher carries no Sprints item; the second column does.
   await openSwitcher([demo, alpha]);
-  assert.equal(await switcherItem().count(), 1, "switcher lists Sprints with one project");
-  assert.deepEqual(stray(), [], "opening the switcher fetched nothing beyond its fixtures");
-  await switcherItem().click();
+  assert.equal(await page.getByRole("menuitem", { name: "Sprints", exact: true }).count(), 0, "switcher has no Sprints item");
+  await page.keyboard.press("Escape");
+  const columnSprints = () => page.locator('aside[aria-label="Board navigation"]:visible').getByRole("link", { name: "Sprints", exact: true });
+  await columnSprints().waitFor();
+  await columnSprints().click();
   await page.waitForURL(atSprints);
 
-  // Switcher, two recent projects: still there, and All projects precedes it.
-  await openSwitcher([demo, alpha, beta]);
-  const items = await page.getByRole("menuitem").allInnerTexts();
-  assert.ok(
-    items.indexOf("All projects") >= 0 && items.indexOf("Sprints") === items.indexOf("All projects") + 1,
-    `Sprints follows All projects in the switcher, saw ${JSON.stringify(items)}`,
-  );
-  await page.keyboard.press("Escape");
-
-  // /all: the way to the sprints is the sidebar's switcher, as on a project's page.
+  // /all: the way to the sprints is the second column's link.
   projects = [demo, alpha, beta];
   await page.goto(`${base}/all`);
-  await page.getByRole("button", { name: "Select project, current project All projects", exact: true }).first().click();
-  await switcherItem().waitFor();
-  assert.equal(await page.getByRole("link", { name: "Sprints", exact: true }).count(), 0, "the header of /all carries no Sprints link");
-  await switcherItem().click();
+  await columnSprints().waitFor();
+  await columnSprints().click();
   await page.waitForURL(atSprints);
 
-  console.log("PASS: Sprints card and switcher item appear as specified, on /all too, and lead to /sprints");
+  console.log("PASS: Sprints card appears as specified and the second column links to /sprints; the switcher carries no Sprints item");
 } catch (error) {
   console.error({ url: page?.url(), body: page ? (await page.locator("body").innerText()).slice(0, 3000) : "" });
   throw error;

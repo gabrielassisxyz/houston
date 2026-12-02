@@ -461,7 +461,7 @@ try {
       body = answer;
       return { ...(await query.queryFn({})) };
     };
-    const off = { workDashboardUrl: undefined, chain: false, notes: false, obsidianVault: null };
+    const off = { work: false, humanActor: 'you', chain: false, notes: false, obsidianVault: null };
     assert.deepEqual(await read({}), off, 'an empty answer is everything off');
     assert.deepEqual(await read(null), off, 'a null answer is everything off');
     assert.deepEqual(await read({ notes: true, obsidianVault: VAULT }), { ...off, notes: true, obsidianVault: VAULT }, 'notes and the vault name are read');
@@ -471,7 +471,13 @@ try {
     for (const obsidianVault of ['', '   ', 3, null]) {
       assert.equal((await read({ obsidianVault })).obsidianVault, null, `vault name ${JSON.stringify(obsidianVault)} is null`);
     }
-    assert.deepEqual(await read({ workDashboardUrl: ` ${VALID} `, chain: true }), { ...off, workDashboardUrl: VALID, chain: true }, 'the earlier fields are read as before');
+    assert.deepEqual(await read({ work: true, humanActor: ` reviewer `, chain: true }), { ...off, work: true, humanActor: 'reviewer', chain: true }, 'work, the actor and chain are read');
+    for (const work of ['true', 1, null]) {
+      assert.equal((await read({ work })).work, false, `work ${JSON.stringify(work)} is off`);
+    }
+    for (const humanActor of ['', '   ', 3, null]) {
+      assert.equal((await read({ humanActor })).humanActor, 'you', `actor ${JSON.stringify(humanActor)} falls back to you`);
+    }
   }
 
   console.log('PASS (unit): config keys read, write, removal, atomic persist, merge order; capabilities hook');
@@ -545,29 +551,41 @@ const call = async (method, url, body) => {
   };
   try {
     await call('PUT', '/api/config', { workDashboardUrl: null, snapshotPath: null, serviceNowHost: null, githubOrgs: null, notesServiceUrl: null, obsidianVault: null });
+    const configBefore = await call('GET', '/api/config');
+    const actorBefore = configBefore.body.humanActor;
+    assert.ok(typeof actorBefore === 'string' && actorBefore.trim() !== '', 'config carries a non-blank actor');
+    const expectCaps = (body, { work = false, chain = false, notes = false, obsidianVault = null } = {}) => {
+      assert.ok(!Object.hasOwn(body, 'workDashboardUrl'), 'capabilities carries no workDashboardUrl');
+      assert.equal(body.work, work);
+      assert.equal(body.chain, chain);
+      assert.equal(body.notes, notes);
+      assert.deepEqual(body.obsidianVault, obsidianVault);
+      assert.equal(body.humanActor, actorBefore, 'capabilities carries the configured actor');
+    };
     let got = await cap();
     assert.equal(got.status, 200);
     assert.ok(got.cache.includes('no-store'), `capabilities answers no-store, got ${got.cache}`);
-    assert.deepEqual(got.body, { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null }, 'capabilities is null before the key is set');
+    expectCaps(got.body, {});
 
     const put = await call('PUT', '/api/config', { workDashboardUrl: VALID_BARE });
     assert.equal(put.status, 200);
     got = await cap();
     assert.equal(got.status, 200);
     assert.ok(got.cache.includes('no-store'), `capabilities answers no-store, got ${got.cache}`);
-    assert.deepEqual(got.body, { workDashboardUrl: VALID, chain: false, notes: false, obsidianVault: null }, 'capabilities carries the normalised url after set');
+    expectCaps(got.body, {});
+    assert.ok(!Object.hasOwn(got.body, 'workDashboardUrl'), 'setting the dashboard url leaves it out of the capabilities');
 
     got = await cap('scotty-viewer-mode=read-only');
     assert.equal(got.status, 200, 'capabilities stays 200 in viewer mode');
     assert.ok(got.cache.includes('no-store'), `capabilities answers no-store in viewer mode, got ${got.cache}`);
-    assert.deepEqual(got.body, { workDashboardUrl: VALID, chain: false, notes: false, obsidianVault: null }, 'capabilities keeps the url in viewer mode');
+    expectCaps(got.body, {});
 
     const cleared = await call('PUT', '/api/config', { workDashboardUrl: '' });
     assert.equal(cleared.status, 200);
     got = await cap();
     assert.equal(got.status, 200);
     assert.ok(got.cache.includes('no-store'), `capabilities answers no-store, got ${got.cache}`);
-    assert.deepEqual(got.body, { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null }, 'capabilities is null again after clearing with ""');
+    expectCaps(got.body, {});
   } finally {
     await call('PUT', '/api/config', { workDashboardUrl: null });
   }
@@ -664,19 +682,26 @@ const call = async (method, url, body) => {
   };
   try {
     await call('PUT', '/api/config', { snapshotPath: null });
+    const configBefore = await call('GET', '/api/config');
+    const actorBefore = configBefore.body.humanActor;
     let got = await cap();
     assert.equal(got.status, 200);
-    assert.deepEqual(got.body, { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null }, 'chain is false without a snapshot path');
+    assert.equal(got.body.work, false, 'work is false without a snapshot path');
+    assert.equal(got.body.chain, false, 'chain is false without a snapshot path');
+    assert.equal(got.body.humanActor, actorBefore, 'capabilities carries the configured actor');
 
     const put = await call('PUT', '/api/config', { snapshotPath: SNAP });
     assert.equal(put.status, 200);
     got = await cap();
     assert.equal(got.status, 200);
-    assert.deepEqual(got.body, { workDashboardUrl: null, chain: true, notes: false, obsidianVault: null }, 'chain is true once the path is set');
+    assert.equal(got.body.work, true, 'work is true once the path is set');
+    assert.equal(got.body.chain, true, 'chain is true once the path is set');
+    assert.equal(got.body.humanActor, actorBefore, 'the actor is unchanged by the path');
 
     await call('PUT', '/api/config', { snapshotPath: '' });
     got = await cap();
-    assert.deepEqual(got.body, { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null }, 'chain is false again after clearing');
+    assert.equal(got.body.work, false, 'work is false again after clearing');
+    assert.equal(got.body.chain, false, 'chain is false again after clearing');
   } finally {
     await call('PUT', '/api/config', { snapshotPath: null, serviceNowHost: null, githubOrgs: null });
   }
@@ -688,7 +713,9 @@ const call = async (method, url, body) => {
     const res = await fetch(`${base}/api/capabilities`, { headers: cookie ? { Cookie: cookie } : undefined });
     return { status: res.status, body: await res.json() };
   };
-  const off = { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null };
+  const configBefore = await call('GET', '/api/config');
+  const actorBefore = configBefore.body.humanActor;
+  const off = { work: false, humanActor: actorBefore, chain: false, notes: false, obsidianVault: null };
   try {
     await clearNotes();
 
@@ -754,4 +781,4 @@ const call = async (method, url, body) => {
     await clearNotes();
   }
 }
-console.log('PASS (server): config route accepts, refuses and clears its keys; capabilities answers its four fields');
+console.log('PASS (server): config route accepts, refuses and clears its keys; capabilities answers work, the actor, chain, notes and the vault');

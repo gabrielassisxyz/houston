@@ -149,7 +149,7 @@ async function clearConfig() {
 try {
   await clearConfig();
 
-  // --- Title, shell, switcher, empty query ---
+  // --- Title, shell, no switcher off the board, empty query ---
   step = "title and shell";
   await newContext();
   await installBase({ notes: true });
@@ -163,12 +163,9 @@ try {
   assert.equal(await main.count(), 1, "main has accessible name Busca");
   assert.equal(await main.getAttribute("lang"), "pt-BR", "main lang pt-BR");
   assert.equal(await page.locator("aside nav button").count(), 0, "no view buttons");
-  const trigger = page.getByRole("button", { name: "Select project, current project Busca", exact: true });
-  await trigger.waitFor();
-  const triggerText = (await trigger.innerText()).replace(/\s+/g, " ");
-  assert.match(triggerText, /Busca/, "switcher names Busca");
-  assert.match(triggerText, /busca de notas/, "switcher second line");
-  assert.equal(await trigger.locator("span.rounded-full").count(), 0, "no status dot");
+  // The switcher lives in the board's second column, so off the board there
+  // is none: the frame owns the navigation on /search.
+  assert.equal(await page.getByRole("button", { name: /^Select project, current project/ }).count(), 0, "no switcher on /search");
   await page.getByText("Digite um termo para buscar nas notas.").waitFor();
   await context.close();
 
@@ -308,12 +305,16 @@ try {
   );
   await page.goto(`${base}/p/demo`);
   await page.locator("aside nav").first().waitFor();
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
   await page.getByRole("link", { name: "Busca", exact: true }).waitFor();
   await new Promise((r) => setTimeout(r, 500));
   await page.keyboard.press("Control+Shift+F");
   await page.waitForURL((url) => url.pathname === "/search");
   await page.goto(`${base}/all`);
   await page.locator("aside nav").first().waitFor();
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
   await page.getByRole("link", { name: "Busca", exact: true }).waitFor();
   await new Promise((r) => setTimeout(r, 500));
   await page.keyboard.press("Control+Shift+F");
@@ -350,6 +351,8 @@ try {
   );
   await page.goto(`${base}/p/demo`);
   await page.locator("aside nav").first().waitFor();
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
   await page.getByRole("link", { name: "Busca", exact: true }).waitFor();
   await new Promise((r) => setTimeout(r, 500));
   // The project page has its own search box; typing there must suppress the shortcut.
@@ -464,6 +467,8 @@ try {
   );
   await page.goto(`${base}/p/demo`);
   await page.locator("aside nav").first().waitFor();
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
   await page.getByRole("link", { name: "Busca", exact: true }).waitFor();
   await page.goto(`${base}/`);
   await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();

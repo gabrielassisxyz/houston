@@ -13,7 +13,7 @@ import { useDefaultFocus } from "@/hooks/use-default-view";
 import { ViewerModeSetting } from "@/components/read-only-banner";
 import { KEYBOARD_SHORTCUT_GROUPS, isSubmitKey } from "@/lib/keyboard-shortcuts";
 import { KeyboardHelpDialog, ShortcutKeys } from "@/components/keyboard-help-dialog";
-import { useCapabilities } from "@/hooks/use-capabilities";
+import { useFrameCapabilities } from "@/components/shell/frame-capabilities";
 
 const inputClass =
   "h-[38px] rounded-[9px] border border-border bg-[var(--surface-2)] px-3 text-[12.5px] text-[var(--text)] outline-none focus:border-[var(--brand)]";
@@ -108,9 +108,12 @@ function SettingsForm({ data }: { data: DoctorResponse }) {
       toast.success("Settings saved");
       // Re-fetch beads so useBeads picks up the new meta.pollIntervalMs and
       // reschedules its fallback poll immediately (TanStack re-reads the
-      // functional refetchInterval after each fetch).
+      // functional refetchInterval after each fetch). The frame reads the
+      // actor from the capabilities, so it is invalidated too: a changed
+      // actor or key shows without waiting for a focus.
       qc.invalidateQueries({ queryKey: ["doctor"] });
       qc.invalidateQueries({ queryKey: ["beads"] });
+      qc.invalidateQueries({ queryKey: ["capabilities"] });
     },
     onError: (e) => toast.error((e as Error).message),
   });
@@ -150,7 +153,7 @@ function SettingsForm({ data }: { data: DoctorResponse }) {
           />
         ) : null}
         <div className="text-[11.5px] text-[var(--text-3)]">
-          Use the project menu on desktop or open the mobile Menu to switch projects.
+          Use the project menu to switch projects.
         </div>
       </Card>
 
@@ -346,8 +349,8 @@ function PipelineRepoCard({ project }: { project: { id: string; pipelineRepo?: s
 
 function KeyboardShortcutsCard() {
   const [helpOpen, setHelpOpen] = React.useState(false);
-  const caps = useCapabilities();
-  const showNotes = caps.data?.notes === true;
+  const { caps } = useFrameCapabilities();
+  const showNotes = caps.notes === true;
   const groups = React.useMemo(
     () =>
       KEYBOARD_SHORTCUT_GROUPS.map((group) => ({

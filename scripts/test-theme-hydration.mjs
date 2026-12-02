@@ -16,17 +16,25 @@ try {
    localStorage.setItem('theme-test-seeded','true');
   }
  });
- await page.goto(`${base}/p/demo?view=epics`);
- await themeToggle().waitFor();
- await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
- await page.reload();
- await themeToggle().waitFor();
- await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
- assert.deepEqual(errors,[], 'saved dark theme must hydrate without console errors');
- await themeToggle().click();
- await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
- await page.reload();
- await themeToggle().waitFor();
+  const expandFromRail = async () => {
+    // The page starts on the rail, which holds no theme button: expand first.
+    await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+    await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
+  };
+  await page.goto(`${base}/p/demo?view=epics`);
+  await expandFromRail();
+  await themeToggle().waitFor();
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+  await page.reload();
+  await expandFromRail();
+  await themeToggle().waitFor();
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='dark');
+  assert.deepEqual(errors,[], 'saved dark theme must hydrate without console errors');
+  await themeToggle().click();
+  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+  await page.reload();
+  await expandFromRail();
+  await themeToggle().waitFor();
  await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
  assert.equal(await page.evaluate(()=>localStorage.getItem('bmus.theme.demo')),'light');
  assert.deepEqual(errors,[]);

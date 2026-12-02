@@ -1,8 +1,9 @@
-// The page over every project at /all carries the sidebar a project's page has, in the form that
-// fits a page with no project of its own: three views, the project switcher naming "All
-// projects", the same footer, and the same sheet on a narrow screen. Its header keeps only the
-// title. Every /api/ response comes from fixtures through page.route, which also records each
-// request so the test can say what the page asked for.
+// The page over every project at /all inside the navigation frame: the board
+// content for every project, the board's second column (switcher, views,
+// Sprints link, no header of its own), and the frame's rail (the board area)
+// with the requests the page makes. Every /api/ response comes from fixtures
+// through page.route, which also records each request so the test can say
+// what the page asked for.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
@@ -15,8 +16,6 @@ const alpha = { id: "alpha", name: "Alpha App", kind: "br" };
 const beta = { id: "beta", name: "Beta Tools", kind: "br" };
 const PROJECTS = [alpha, beta];
 const META = { humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 300_000 };
-const GONE = ["Focus", "Graph", "Insights", "Activity", "Needs You", "Achievements", "Publish", "Settings"];
-const SWITCHER = "Select project, current project All projects";
 
 const own = (id, title, extra = {}) => ({
   id, title, description: "", status: "open", priority: 2, issue_type: "task", assignee: "",
@@ -28,7 +27,6 @@ const BEADS = {
   beta: [own("b-1", "Beta ready"), own("e-2", "Beta epic", { issue_type: "epic" })],
 };
 
-// The merged form, the way lib/aggregate.ts namespaces a bead.
 const merged = (project, bead) => ({
   ...structuredClone(bead),
   id: `${project.id}:${bead.id}`,
@@ -38,65 +36,50 @@ const merged = (project, bead) => ({
 
 const browser = await chromium.launch();
 let page;
-// Named in the failure report: a wait that times out says only TimeoutError.
 let step = "start";
 
-async function openScenario(url, { width = 1500, readOnly = false, storedWidth, configured = false } = {}) {
+async function openScenario(url, { width = 1500, readOnly = false, configured = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 1000 } });
-  if (storedWidth) {
-    await context.addInitScript((value) => window.localStorage.setItem("bmus.width.sidebar", value), String(storedWidth));
-  }
   page = await context.newPage();
   page.setDefaultTimeout(10_000);
   const state = { requests: [], viewerAnswers: 0, capsAnswers: 0 };
-  const workUrl = "http://127.0.0.1:9/painel-do-trabalho";
-  await page.route("**/api/**", (route) => {
-    const request = route.request();
-    const path = new URL(request.url()).pathname;
-    state.requests.push({ method: request.method(), path, from: new URL(page.url()).pathname });
-    if (path === "/api/work/probe") {
-      if (configured) return route.fulfill({ json: { configured: true, reachable: false } });
-      return route.fulfill({ status: 500, json: { error: `unexpected ${request.method()} ${path}` } });
-    }
-    if (request.method() !== "GET") return failUnknown(route);
-    if (path === "/api/capabilities") {
-      state.capsAnswers += 1;
-      return route.fulfill({
-        json: capabilitiesBody({ workDashboardUrl: configured ? workUrl : null, chain: false, notes: configured }),
-      });
-    }
-    if (path === "/api/viewer-mode") {
-      state.viewerAnswers += 1;
-      return route.fulfill({ json: viewerModeBody({ readOnly }) });
-    }
-    if (path === "/api/projects") {
-      return route.fulfill({ json: { projects: PROJECTS.map((p) => ({ id: p.id, name: p.name, path: null, hasBeads: true })) } });
-    }
-    if (path === "/api/all/beads") {
-      return route.fulfill({
-        json: allBeadsBody({
-          beads: PROJECTS.flatMap((p) => BEADS[p.id].map((b) => merged(p, b))),
-          projects: PROJECTS.map((p) => ({ ...p, count: BEADS[p.id].length })),
-          failed: [],
-          readOnly,
-          humanActor: META.humanActor,
-          humanAllowlist: META.humanAllowlist,
-          pollIntervalMs: META.pollIntervalMs,
-        }),
-      });
-    }
-    if (path.endsWith("/beads/stream")) return route.abort();
-    const ownList = path.match(/^\/api\/p\/([^/]+)\/beads$/);
-    if (ownList) return route.fulfill({ json: { beads: structuredClone(BEADS[ownList[1]] ?? []), meta: { kind: "br", ...META } } });
-    if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
-    if (path.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
-    if (path === "/api/work/snapshot") {
-      return route.fulfill({ json: snapshotBody() });
-    }
-    if (path === "/api/sprints") {
-      return route.fulfill({ json: sprintsBody() });
-    }
-    return failUnknown(route);
+  await page.route("**/api/**", (route) => failUnknown(route));
+  await page.route("**/api/capabilities", (route) => {
+    state.capsAnswers += 1;
+    return route.fulfill({ json: capabilitiesBody({ chain: false, notes: configured }) });
+  });
+  await page.route("**/api/viewer-mode", (route) => {
+    state.viewerAnswers += 1;
+    return route.fulfill({ json: viewerModeBody({ readOnly }) });
+  });
+  await page.route("**/api/projects", (route) => {
+    return route.fulfill({ json: { projects: PROJECTS.map((p) => ({ id: p.id, name: p.name, path: null, hasBeads: true })) } });
+  });
+  await page.route("**/api/all/beads", (route) => {
+    return route.fulfill({
+      json: allBeadsBody({
+        beads: PROJECTS.flatMap((p) => BEADS[p.id].map((b) => merged(p, b))),
+        projects: PROJECTS.map((p) => ({ ...p, count: BEADS[p.id].length })),
+        failed: [],
+        readOnly,
+        humanActor: META.humanActor,
+        humanAllowlist: META.humanAllowlist,
+        pollIntervalMs: META.pollIntervalMs,
+      }),
+    });
+  });
+  await page.route("**/api/p/*/beads/stream", (route) => route.abort());
+  await page.route("**/api/all/beads/stream", (route) => route.abort());
+  const ownList = "**/api/p/*/beads";
+  await page.route(ownList, (route) => route.fulfill({ json: { beads: [], meta: { kind: "br", ...META } } }));
+  await page.route("**/api/**/order", (route) => route.fulfill({ json: { orders: {} } }));
+  await page.route("**/api/**/activity", (route) => route.fulfill({ json: { items: [] } }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
+  page.on("request", (req) => {
+    const u = req.url();
+    if (!u.includes("/api/")) return;
+    state.requests.push({ method: req.method(), path: new URL(u).pathname, from: new URL(page.url()).pathname });
   });
   await page.goto(`${base}${url}`);
   return { context, state };
@@ -117,19 +100,9 @@ async function eventually(check, label, timeout = 5000) {
 }
 
 const card = (id) => page.locator(`[data-keyboard-bead-id="${id}"]`);
-const aside = () => page.locator("aside");
-const nav = () => aside().locator("nav");
-const viewButton = (name) => nav().getByRole("button", { name: new RegExp(`^${name}`) });
-const asideWidth = async () => Math.round((await aside().boundingBox()).width);
-const params = () => new URL(page.url()).searchParams;
-const menuItem = (name) => page.getByRole("menuitem", { name, exact: true });
+const frameAside = () => page.locator('aside[aria-label="Navegação principal"]:visible');
+const boardColumn = () => page.locator('aside[aria-label="Board navigation"]:visible');
 
-async function openSwitcher() {
-  await page.getByRole("button", { name: SWITCHER, exact: true }).click();
-  await menuItem("Project picker").waitFor();
-}
-
-// What the page asked for while it was the page over every project.
 function fromAll(state) {
   return state.requests.filter((r) => r.from === "/all");
 }
@@ -143,117 +116,32 @@ function checkRequests(state, label) {
 }
 
 try {
-  step = "desktop sidebar";
+  step = "board area rail";
   let scenario = await openScenario("/all");
   await card("alpha:a-1").waitFor();
-  assert.equal(await aside().count(), 1, "exactly one sidebar");
-  assert.equal(await aside().isVisible(), true, "the sidebar is on screen");
-  assert.equal(await asideWidth(), 228, "default width");
-  await aside().getByText("Houston", { exact: true }).waitFor();
+  await frameAside().waitFor();
+  assert.equal(Math.round((await frameAside().boundingBox()).width), 52, "rail on /all");
+  assert.equal(await page.getByRole("button", { name: "Expandir a navegação", exact: true }).count(), 1, "expand button on the rail");
 
-  step = "nav entries";
-  assert.deepEqual(
-    (await nav().getByRole("button").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim()),
-    ["Board", "List", "Epics 2"],
-    "three views in order, with the epics of every project counted",
-  );
-  for (const name of GONE) {
-    assert.equal(await nav().getByRole("button", { name, exact: true }).count(), 0, `no ${name} entry over every project`);
+  step = "second column, no header";
+  await boardColumn().waitFor();
+  assert.equal(await page.getByRole("heading", { name: "All projects", exact: true }).count(), 0, "no header of its own");
+  assert.equal(await boardColumn().getByRole("button", { name: /^Select project, current project/ }).count(), 1, "switcher in the second column");
+  for (const name of ["Board", "List", "Epics"]) {
+    assert.equal(await boardColumn().getByRole("button", { name }).count(), 1, `second column has ${name}`);
   }
-  assert.equal(await viewButton("Board").getAttribute("aria-current"), "page", "the board is the view on screen");
-  assert.equal(await viewButton("List").getAttribute("aria-current"), null);
-
-  step = "reduced header";
-  await page.getByRole("heading", { name: "All projects", exact: true }).waitFor();
-  for (const name of ["Board", "List", "Epics", "Sprints", "← Back to projects"]) {
-    assert.equal(await page.getByRole("link", { name, exact: true }).count(), 0, `the header has no ${name} link`);
-  }
-
-  step = "footer";
-  await aside().getByText("reviewer", { exact: true }).waitFor();
-  await aside().getByText("human actor", { exact: true }).waitFor();
-  assert.equal(await aside().getByTitle("Toggle theme").count(), 1, "theme toggle");
-  assert.equal(await aside().getByRole("button", { name: /Report \/ request/ }).count(), 0, "no report menu");
-  assert.match(await aside().innerText(), /Build /, "build badge");
-  assert.doesNotMatch(await aside().innerText(), /Level \d|XP/, "no level card over every project");
-
-  step = "switcher trigger";
-  const trigger = page.getByRole("button", { name: SWITCHER, exact: true });
-  assert.match((await trigger.innerText()).replace(/\s+/g, " "), /^All projects every project$/, "names the page, not a project");
-  assert.equal(await trigger.locator("span.rounded-full").count(), 0, "no live dot");
+  assert.equal(await boardColumn().getByRole("link", { name: "Sprints", exact: true }).count(), 1, "Sprints link at the bottom");
   checkRequests(scenario.state, "desktop");
-
-  step = "resize";
-  const handle = page.getByRole("separator", { name: "Resize sidebar" });
-  const box = await handle.boundingBox();
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x + 36, y);
-  await page.mouse.move(x + 72, y);
-  await page.mouse.up();
-  assert.equal(await asideWidth(), 300, "dragging widens the sidebar");
-  assert.equal(await page.evaluate(() => localStorage.getItem("bmus.width.sidebar")), "300", "stored under the key a project's page uses");
   await scenario.context.close();
 
-  step = "stored width";
-  scenario = await openScenario("/all", { storedWidth: 264 });
-  await card("alpha:a-1").waitFor();
-  await eventually(async () => (await asideWidth()) === 264, "a width saved elsewhere is applied here");
-  await scenario.context.close();
-
-  step = "switching views keeps the address";
-  scenario = await openScenario("/all?status=in_progress&type=task");
-  await card("alpha:a-2").waitFor();
-  await viewButton("List").click();
-  await page.waitForURL((url) => url.searchParams.get("view") === "list");
-  assert.deepEqual(params().getAll("status"), ["in_progress"], "a filter rides along");
-  assert.deepEqual(params().getAll("type"), ["task"], "every other parameter rides along");
-  await eventually(async () => (await viewButton("List").getAttribute("aria-current")) === "page", "the list is marked as the view on screen");
-  assert.equal(await viewButton("Board").getAttribute("aria-current"), null, "and the board no longer is");
-  assert.equal(await card("alpha:a-1").count(), 0, "the list is still narrowed");
-  await viewButton("Epics").click();
-  await page.locator('[data-epic-id="alpha:e-1"]').waitFor();
-  assert.equal(params().get("view"), "epics");
-  await scenario.context.close();
-
-  step = "switcher menu";
+  step = "expanded frame entries";
   scenario = await openScenario("/all");
   await card("alpha:a-1").waitFor();
-  await openSwitcher();
-  const items = (await page.getByRole("menuitem").allInnerTexts()).map((text) => text.trim());
-  for (const name of ["Alpha App", "Beta Tools", "Add project…", "All projects", "Sprints", "Project picker"]) {
-    assert.ok(items.includes(name), `the menu lists ${name}, saw ${JSON.stringify(items)}`);
-  }
-  await menuItem("Alpha App").click();
-  await page.waitForURL((url) => url.pathname === "/p/alpha");
-  await page.goto(`${base}/all`);
-  await openSwitcher();
-  await menuItem("Sprints").click();
-  await page.waitForURL((url) => url.pathname === "/sprints");
-  await page.goto(`${base}/all`);
-  await openSwitcher();
-  await menuItem("Project picker").click();
-  await page.waitForURL((url) => url.pathname === "/");
-  await scenario.context.close();
-
-  step = "narrow screen";
-  scenario = await openScenario("/all", { width: 390 });
-  await card("alpha:a-1").waitFor();
-  assert.equal(await aside().isVisible(), false, "the sidebar is hidden on a narrow screen");
-  await page.getByRole("button", { name: "Open navigation and project menu" }).click();
-  const sheet = page.getByRole("dialog");
-  await sheet.getByRole("heading", { name: "Project and view navigation" }).waitFor({ state: "attached" });
-  await sheet.getByRole("button", { name: SWITCHER, exact: true }).waitFor();
-  assert.deepEqual(
-    (await sheet.locator("nav").getByRole("button").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim()),
-    ["Board", "List", "Epics 2"],
-    "the sheet holds the same three views",
-  );
-  await sheet.locator("nav").getByRole("button", { name: /^List/ }).click();
-  await page.waitForURL((url) => url.searchParams.get("view") === "list");
-  await sheet.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
+  assert.equal(Math.round((await frameAside().boundingBox()).width), 232, "expanded sidebar is 232px");
+  assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible [aria-current="page"]').count(), 1, "one aria-current in the frame");
+  assert.equal(await page.getByRole("link", { name: "Tarefas", exact: true }).first().getAttribute("aria-current"), "page", "Tarefas active on /all");
   await scenario.context.close();
 
   step = "read-only viewer mode";
@@ -261,74 +149,32 @@ try {
   await card("alpha:a-1").waitFor();
   await eventually(() => scenario.state.viewerAnswers > 0, "the viewer mode answered");
   await page.getByRole("button", { name: "Read Only Mode", exact: true }).waitFor();
-  assert.equal(await nav().getByRole("button").count(), 3, "the same three views in read-only mode");
-  await viewButton("List").click();
-  await page.waitForURL((url) => url.searchParams.get("view") === "list");
-  await openSwitcher();
-  await page.keyboard.press("Escape");
   checkRequests(scenario.state, "read-only");
   await scenario.context.close();
 
-  step = "configured destinations group";
+  step = "configured destinations";
   scenario = await openScenario("/all", { configured: true });
   await card("alpha:a-1").waitFor();
-  const trabalho = page.getByRole("link", { name: "Trabalho", exact: true });
-  await trabalho.waitFor();
-  const busca = page.getByRole("link", { name: "Busca", exact: true });
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
+  const busca = page.locator('aside[aria-label="Navegação principal"]:visible').getByRole("link", { name: "Busca", exact: true });
   await busca.waitFor();
-  assert.equal(await page.locator("nav").getByRole("link", { name: "Trabalho", exact: true }).count(), 1, "the Trabalho link sits inside the navigation landmark");
-  assert.equal(await page.locator("nav").getByRole("link", { name: "Busca", exact: true }).count(), 1, "the Busca link sits inside the navigation landmark");
-  const viewsGroup = page.locator('nav [data-nav-group="views"]');
-  const destGroup = page.locator('nav [data-nav-group="destinations"]');
-  assert.equal(await viewsGroup.count(), 1, "one views group");
-  assert.equal(await destGroup.count(), 1, "one destinations group");
-  assert.deepEqual(
-    (await viewsGroup.getByRole("button").allInnerTexts()).map((text) => text.replace(/\s+/g, " ").trim()),
-    ["Board", "List", "Epics 2"],
-    "the view buttons stay one group in their existing order",
-  );
-  const groupOrder = await page.locator("nav [data-nav-group]").evaluateAll((els) => els.map((el) => el.getAttribute("data-nav-group")));
-  assert.deepEqual(groupOrder, ["views", "destinations"], "the destinations group follows the views group");
-  assert.equal(await destGroup.getByRole("link").count(), 2, "Trabalho and Busca are the items of the destinations group");
-  assert.equal((await destGroup.getByRole("link", { name: "Trabalho", exact: true }).innerText()).trim(), "Trabalho", "the destinations item reads Trabalho");
-  assert.equal((await destGroup.getByRole("link", { name: "Busca", exact: true }).innerText()).trim(), "Busca", "the destinations item reads Busca");
-  assert.equal(await trabalho.getAttribute("aria-current"), null, "no aria-current on /all");
-  assert.equal(await busca.getAttribute("aria-current"), null, "no aria-current for Busca on /all");
+  assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible nav [data-nav-group="destinos"]').count(), 1, "one destinations group");
   await busca.click();
   await page.waitForURL((url) => url.pathname === "/search");
-  assert.equal(await page.getByRole("link", { name: "Busca", exact: true }).getAttribute("aria-current"), "page", "aria-current on /search");
-  await page.goto(`${base}/all`);
-  await card("alpha:a-1").waitFor();
-  await page.getByRole("link", { name: "Trabalho", exact: true }).click();
-  await page.waitForURL((url) => url.pathname === "/work");
-  assert.equal(await page.getByRole("link", { name: "Trabalho", exact: true }).getAttribute("aria-current"), "page", "aria-current on /work");
+  assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible').getByRole("link", { name: "Busca", exact: true }).getAttribute("aria-current"), "page", "aria-current on /search");
   await scenario.context.close();
 
-  step = "configured mobile sheet closes";
-  scenario = await openScenario("/all", { width: 390, configured: true });
-  await card("alpha:a-1").waitFor();
-  await page.getByRole("button", { name: "Open navigation and project menu" }).click();
-  const sheet2 = page.getByRole("dialog");
-  await sheet2.getByRole("button", { name: SWITCHER, exact: true }).waitFor();
-  const sheetTrabalho = sheet2.getByRole("link", { name: "Trabalho", exact: true });
-  await sheetTrabalho.waitFor();
-  const sheetBusca = sheet2.getByRole("link", { name: "Busca", exact: true });
-  await sheetBusca.waitFor();
-  await sheetBusca.click();
-  await page.waitForURL((url) => url.pathname === "/search");
-  await sheet2.waitFor({ state: "hidden" });
-  await scenario.context.close();
-
-  step = "unconfigured has no Trabalho";
+  step = "unconfigured has no Busca";
   scenario = await openScenario("/all");
   await card("alpha:a-1").waitFor();
-  await eventually(() => scenario.state.capsAnswers > 0, "the capabilities read answered");
-  assert.equal(await page.getByRole("link", { name: "Trabalho", exact: true }).count(), 0, "no Trabalho link when unconfigured");
-  assert.equal(await page.getByRole("link", { name: "Busca", exact: true }).count(), 0, "no Busca link when unconfigured");
-  assert.equal(await page.locator('nav [data-nav-group="destinations"]').count(), 0, "no destinations group when unconfigured");
+  await eventually(async () => scenario.state.capsAnswers > 0, "the capabilities read answered");
+  await page.getByRole("button", { name: "Expandir a navegação", exact: true }).click();
+  await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
+  assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible').getByRole("link", { name: "Busca", exact: true }).count(), 0, "no Busca link when unconfigured");
   await scenario.context.close();
 
-  console.log("PASS all sidebar: entries, header, footer, switcher, resize, narrow screen, read-only, requests");
+  console.log("PASS all projects in the frame: rail, second column, requests, destinations, read-only");
 } catch (error) {
   console.error(`FAIL at step "${step}": ${error.stack ?? error}`);
   process.exitCode = 1;

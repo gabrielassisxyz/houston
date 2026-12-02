@@ -273,7 +273,7 @@ try {
 
   context = await openScenario("/all?label=sprint%3A1999-01-01&done=all");
   await eventually(() => state.sprintReads > 0, "a sprint label has to be looked up");
-  await page.getByRole("heading", { name: "All projects", exact: true }).waitFor();
+  assert.equal(await page.getByRole("heading", { name: "All projects", exact: true }).count(), 0, "no header of its own");
   await page.waitForTimeout(300);
   assert.equal(await bar().count(), 0, "a label that matches no sprint: no bar");
   await context.close();

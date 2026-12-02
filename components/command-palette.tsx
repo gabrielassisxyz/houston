@@ -15,6 +15,7 @@ import { findShortcut, type KeyboardShortcut } from "@/lib/keyboard-shortcuts";
 import { ShortcutKeys } from "@/components/keyboard-help-dialog";
 import { copyBeadId } from "@/components/copyable-id";
 import { navViews } from "@/lib/views";
+import { ALL_PROJECT_ID } from "@/lib/aggregate";
 
 // Issue shortcuts act on the board selection; the ones listed here do the same
 // thing as the matching bead-page entry. "Close" is left without one because C
@@ -100,7 +101,7 @@ function PaletteBody({
   const setStatus = useSetStatus();
   const update = useUpdateBead();
   const { data: projectsData } = useProjects();
-  const projects = projectsData?.projects ?? [];
+  const projects = (projectsData?.projects ?? []).filter((p) => p.id !== "demo");
 
   const safeInitialPage =
     readOnly && (initialPage === "status" || initialPage === "priority")
@@ -308,22 +309,21 @@ function PaletteBody({
 
         {page === "projects" && (
           <Command.Group heading="Switch project">
-            <Item icon="logo" value="project demo" onSelect={() => run(() => router.push("/p/demo"))}>
-              Demo{projectId === "demo" ? " · current" : ""}
+            <Item icon="logo" value="project all" onSelect={() => run(() => router.push("/all"))}>
+              All projects
+              {projectId === ALL_PROJECT_ID ? " · current" : ""}
             </Item>
-            {projects
-              .filter((p) => p.id !== "demo")
-              .map((p) => (
-                <Item
-                  key={p.id}
-                  icon="logo"
-                  value={`project ${p.name} ${p.id}`}
-                  onSelect={() => run(() => router.push(`/p/${p.id}`))}
-                >
-                  {p.name}
-                  {p.id === projectId ? " · current" : ""}
-                </Item>
-              ))}
+            {projects.map((p) => (
+              <Item
+                key={p.id}
+                icon="logo"
+                value={`project ${p.name} ${p.id}`}
+                onSelect={() => run(() => router.push(`/p/${p.id}`))}
+              >
+                {p.name}
+                {p.id === projectId ? " · current" : ""}
+              </Item>
+            ))}
           </Command.Group>
         )}
 

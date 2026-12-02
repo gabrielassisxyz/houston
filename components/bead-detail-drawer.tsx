@@ -23,7 +23,7 @@ import { isSubmitKey } from "@/lib/keyboard-shortcuts";
 import { AiAssistPanel } from "@/components/ai-assist-panel";
 import { ReviewLinkChips } from "@/components/review-link-chips";
 import { ChainSection } from "@/components/chain-section";
-import { useCapabilities } from "@/hooks/use-capabilities";
+import { useFrameCapabilities } from "@/components/shell/frame-capabilities";
 import { reviewLinks } from "@/lib/review-links";
 import {
   useUpdateBead,
@@ -231,7 +231,7 @@ function DrawerBody({
   const archive = useArchiveBead();
   const del = useDeleteBead();
   const createGate = useCreateGate();
-  const caps = useCapabilities();
+  const { caps } = useFrameCapabilities();
 
   const copyLink = () => {
     const url = `${window.location.origin}/p/${encodeURIComponent(projectId)}?bead=${encodeURIComponent(bead.id)}`;
@@ -805,7 +805,7 @@ function DrawerBody({
           </Section>
         )}
 
-        {(caps.data?.chain === true || caps.data?.notes === true) && (
+        {(caps.chain === true || caps.notes === true) && (
           <Section>
             <ChainSection projectId={projectId} beadId={bead.id} />
           </Section>
