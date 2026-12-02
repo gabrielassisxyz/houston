@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { ApiError } from "@/lib/api-client";
 import type { AllBead, FailedProject } from "@/lib/aggregate";
 import {
   pointsOf,
@@ -12,50 +12,150 @@ import {
   type Sprint,
 } from "@/lib/sprint-model";
 import { useAllBeads, useAllBeadsStream } from "@/hooks/use-all-beads";
-import { useDeleteSprint, useSprints } from "@/hooks/use-sprints";
+import { useCreateSprint, useSprints } from "@/hooks/use-sprints";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useHydrated } from "@/components/shell/frame-capabilities";
 import { toastError } from "@/components/error-toast";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { SprintForm } from "@/components/sprints/sprint-form";
+import { ClosingAlert } from "@/components/sprints/closing-alert";
+import {
+  checkSprintDraft,
+  SprintForm,
+  type BeadCountState,
+  type SprintDraft,
+  type SprintFormErrors,
+  type SprintFormField,
+} from "@/components/sprints/sprint-form";
 import { SprintBeadPicker } from "@/components/sprints/sprint-bead-picker";
+import { plural } from "@/components/sprints/sprint-summary";
+
+interface ProjectCount {
+  id: string;
+  name: string;
+  count: number;
+}
 
 interface SprintRow {
   sprint: Sprint;
   beads: number;
   committed: number;
+  done: number;
   unsized: number;
-}
-
-const running = (s: Sprint) => s.state === "active" || s.state === "closing";
-
-/** Running sprints first, then planned by start ascending, then closed by start descending. */
-function orderSprints(sprints: Sprint[]): Sprint[] {
-  const rank = (s: Sprint) => (running(s) ? 0 : s.state === "planned" ? 1 : 2);
-  return [...sprints].sort((a, b) => {
-    if (rank(a) !== rank(b)) return rank(a) - rank(b);
-    const byStart = a.start.localeCompare(b.start);
-    return rank(a) === 2 ? -byStart : byStart;
-  });
-}
-
-// Membership lives on the beads, so every figure here is computed from the merged list.
-function rowsOf(sprints: Sprint[], beads: AllBead[]): SprintRow[] {
-  return orderSprints(sprints).map((sprint) => {
-    const label = sprintLabel(sprint.id);
-    const members = beads.filter((b) => b.labels.includes(label));
-    return {
-      sprint,
-      beads: members.length,
-      committed: members.reduce((sum, b) => sum + pointsOf(b.labels), 0),
-      unsized: members.filter((b) => sizeOf(b.labels) === null).length,
-    };
-  });
+  projects: ProjectCount[];
 }
 
 interface Orphans {
   labels: { label: string; beads: number }[];
   multiple: number;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MS_PER_DAY = 86_400_000;
+
+function parseYMD(ymd: string): [number, number, number] {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return [y, m, d];
+}
+
+function toEpochDay(ymd: string): number {
+  const [y, m, d] = parseYMD(ymd);
+  return Math.floor(Date.UTC(y, m - 1, d) / MS_PER_DAY);
+}
+
+function fromEpochDay(day: number): string {
+  const date = new Date(day * MS_PER_DAY);
+  const y = String(date.getUTCFullYear()).padStart(4, "0");
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function addDays(ymd: string, delta: number): string {
+  return fromEpochDay(toEpochDay(ymd) + delta);
+}
+
+function daysInclusive(start: string, end: string): number {
+  return toEpochDay(end) - toEpochDay(start) + 1;
+}
+
+function todayYMD(): string {
+  const now = new Date();
+  const y = String(now.getFullYear()).padStart(4, "0");
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function formatDateRange(start: string, end: string): string {
+  const [y1, m1, d1] = parseYMD(start);
+  const [y2, m2, d2] = parseYMD(end);
+  if (start === end) return `${MONTHS[m1 - 1]} ${d1}, ${y1}`;
+  if (y1 === y2 && m1 === m2) return `${MONTHS[m1 - 1]} ${d1} – ${d2}, ${y1}`;
+  if (y1 === y2) return `${MONTHS[m1 - 1]} ${d1} – ${MONTHS[m2 - 1]} ${d2}, ${y1}`;
+  return `${MONTHS[m1 - 1]} ${d1}, ${y1} – ${MONTHS[m2 - 1]} ${d2}, ${y2}`;
+}
+
+function endsPhrase(end: string, today: string): string {
+  const diff = toEpochDay(end) - toEpochDay(today);
+  if (diff === 0) return "ends today";
+  if (diff === 1) return "ends tomorrow";
+  if (diff > 1 && diff <= 6) {
+    const dow = new Date(toEpochDay(end) * MS_PER_DAY).getUTCDay();
+    return `ends ${WEEKDAYS[dow]}`;
+  }
+  if (diff > 6) return `ends in ${diff} days`;
+  if (diff === -1) return "ended yesterday";
+  return `ended ${Math.abs(diff)} days ago`;
+}
+
+/** Next sprint suggestion computed on calendar dates without a timezone. */
+function suggestNextSprint(sprints: readonly Sprint[], today: string): SprintDraft {
+  if (sprints.length === 0) {
+    const todayDay = toEpochDay(today);
+    const dow = new Date(todayDay * MS_PER_DAY).getUTCDay();
+    // Next Monday strictly after today, also when today is already a Monday.
+    const offset = ((8 - dow) % 7) || 7;
+    const start = fromEpochDay(todayDay + offset);
+    return { name: "Sprint 1", start, end: addDays(start, 6), capacity: "" };
+  }
+  let source = sprints[0];
+  for (let i = 1; i < sprints.length; i += 1) {
+    const candidate = sprints[i];
+    if (candidate.end > source.end || (candidate.end === source.end && candidate.start > source.start)) {
+      source = candidate;
+    }
+  }
+  const start = addDays(source.end, 1);
+  const length = Math.max(1, daysInclusive(source.start, source.end));
+  const end = addDays(start, length - 1);
+  const trailing = source.name.trimEnd().match(/^(.*?)(\d+)$/);
+  const name = trailing
+    ? `${trailing[1]}${String(Number(trailing[2]) + 1).padStart(trailing[2].length, "0")}`
+    : `Sprint ${start}`;
+  return { name, start, end, capacity: "" };
+}
+
+const isRunning = (s: Sprint) => s.state === "active" || s.state === "closing";
+const editable = (s: Sprint) => s.state === "planned" || s.state === "active";
+
+function rowOf(sprint: Sprint, beads: AllBead[]): SprintRow {
+  const label = sprintLabel(sprint.id);
+  const members = beads.filter((b) => b.labels.includes(label));
+  const byProject = new Map<string, ProjectCount>();
+  let committed = 0;
+  let done = 0;
+  let unsized = 0;
+  for (const b of members) {
+    const pts = pointsOf(b.labels);
+    committed += pts;
+    if (b.status === "closed") done += pts;
+    if (sizeOf(b.labels) === null) unsized += 1;
+    const existing = byProject.get(b.project.id);
+    if (existing) existing.count += 1;
+    else byProject.set(b.project.id, { id: b.project.id, name: b.project.name, count: 1 });
+  }
+  const projects = [...byProject.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  return { sprint, beads: members.length, committed, done, unsized, projects };
 }
 
 function orphansOf(sprints: Sprint[], beads: AllBead[]): Orphans {
@@ -67,23 +167,28 @@ function orphansOf(sprints: Sprint[], beads: AllBead[]): Orphans {
     if (ids.length > 1) multiple += 1;
     for (const id of ids) if (!known.has(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
-  const labels = [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([id, n]) => ({ label: sprintLabel(id), beads: n }));
+  const labels = [...counts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, n]) => ({ label: sprintLabel(id), beads: n }));
   return { labels, multiple };
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-// A sprint's figures come from the bead list. Until it has arrived, or when it could not be
-// read, a row must not say "0 beads": that reads as an empty sprint.
-type BeadState = "ready" | "loading" | "failed";
-const editable = (s: Sprint) => s.state === "planned" || s.state === "active";
+const sectionHeading = "font-mono text-[11px] uppercase tracking-[.06em] text-[var(--text-2)]";
+const secondaryButton =
+  "inline-flex h-[32px] items-center rounded-[8px] border border-[var(--border-strong)] bg-[var(--surface)] px-[12px] text-[13px] font-medium text-[var(--text)] hover:bg-[var(--surface-2)] disabled:cursor-not-allowed disabled:opacity-50";
+const primaryButton =
+  "inline-flex h-[32px] items-center rounded-[8px] px-[13px] text-[13px] font-medium text-white disabled:cursor-not-allowed disabled:opacity-50";
+const rowButton =
+  "inline-flex h-[30px] items-center rounded-[8px] border border-border bg-[var(--surface)] px-[10px] text-[12px] font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:cursor-not-allowed disabled:opacity-50";
+const inlineInput =
+  "h-[32px] rounded-[7px] border border-[var(--border-strong)] bg-[var(--surface)] px-[10px] text-[13px] text-[var(--text)] outline-none focus:border-[var(--brand)] disabled:cursor-not-allowed disabled:opacity-60";
 
 function FailedNotice({ failed }: { failed: FailedProject[] }) {
   if (failed.length === 0) return null;
   return (
     <div
       role="alert"
-      className="shrink-0 border-b border-destructive/40 bg-destructive/5 px-4 py-2 text-[12.5px] text-destructive"
+      className="shrink-0 border-b border-destructive/40 bg-destructive/5 px-5 py-2 text-[12.5px] text-destructive"
     >
       {failed.map((project) => (
         <p key={project.id}>
@@ -95,178 +200,377 @@ function FailedNotice({ failed }: { failed: FailedProject[] }) {
   );
 }
 
-function Header({ onCreate, readOnly }: { onCreate: () => void; readOnly: boolean }) {
-  return (
-    <header className="flex shrink-0 items-center gap-4 border-b border-border bg-[var(--surface)] px-4 py-2">
-      <h1 className="text-[14px] font-semibold text-[var(--text)]">Sprints</h1>
-      <span className="flex-1" />
-      <button
-        type="button"
-        onClick={onCreate}
-        disabled={readOnly}
-        className="flex h-[36px] items-center gap-[7px] rounded-[9px] px-[14px] text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-        style={{ background: "var(--brand)" }}
-      >
-        <Plus size={15} />
-        New sprint
-      </button>
-      <Link href="/all" className="text-[13px] font-medium text-[var(--text-2)] hover:text-[var(--text)]">
-        All projects
-      </Link>
-      <Link href="/" className="text-[13px] font-medium text-[var(--text-2)] hover:text-[var(--text)]">
-        ← Back to projects
-      </Link>
-    </header>
-  );
-}
-
-const rowButton =
-  "h-[30px] rounded-[9px] border border-border px-[10px] text-[12px] font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] disabled:cursor-not-allowed disabled:opacity-50";
-
-function SprintRowView(props: {
+function RunningCard(props: {
   row: SprintRow;
-  beadState: BeadState;
+  today: string;
+  beadState: BeadCountState;
   readOnly: boolean;
   onAdd: () => void;
   onEdit: () => void;
-  onDelete: () => void;
 }) {
-  const { row, readOnly, beadState } = props;
-  const counted = beadState === "ready";
+  const { row, today, beadState, readOnly } = props;
   const { sprint } = row;
   const { capacity } = sprint;
-  const pct = capacity !== null && capacity > 0 ? Math.min(100, Math.round((row.committed / capacity) * 100)) : 0;
+  const counted = beadState === "ready";
+  const remaining = Math.max(0, row.committed - row.done);
+  const donePct = capacity !== null && capacity > 0 ? Math.min(100, (row.done / capacity) * 100) : 0;
+  const restPct =
+    capacity !== null && capacity > 0 ? Math.min(100 - donePct, (remaining / capacity) * 100) : 0;
   const over = capacity !== null && row.committed > capacity;
+
   return (
-    <li
+    <div
       data-testid="sprint-row"
       data-sprint-id={sprint.id}
-      className="flex flex-col gap-[10px] rounded-[13px] border border-border bg-[var(--surface)] p-[14px_18px]"
+      className="flex flex-col gap-[14px] rounded-[10px] border border-border bg-[var(--surface)] px-5 py-[18px]"
     >
-      <div className="flex items-center gap-[10px]">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-[620]">
+      <div className="flex flex-wrap items-center gap-x-[14px] gap-y-[10px]">
+        <div className="min-w-[240px] flex-1">
+          <div className="text-[17px] font-semibold tracking-[-0.015em] text-[var(--text)]">
             <Link href={`/sprints/${encodeURIComponent(sprint.id)}`} className="hover:underline">
               {sprint.name}
             </Link>
           </div>
-          <div className="text-[11px] text-[var(--text-3)]">
-            {sprint.start} to {sprint.end}
+          <div className="mt-[2px] text-[13px] text-[var(--text-2)]">
+            {formatDateRange(sprint.start, sprint.end)} · {endsPhrase(sprint.end, today)}
           </div>
         </div>
-        <span className="rounded-full bg-[var(--brand-weak)] px-[9px] py-[2px] text-[11px] font-semibold text-[var(--brand)]">
-          {sprint.state}
-        </span>
-        <Link
-          href={sprintBoardHref(sprint.id)}
-          aria-label={`Open ${sprint.name} on the board`}
-          className={`${rowButton} inline-flex items-center`}
-        >
-          Board
-        </Link>
-        {editable(sprint) && (
-          <button
-            type="button"
-            className={rowButton}
-            // The picker lists beads, so it has nothing to offer before they have been read.
-            disabled={readOnly || !counted}
-            onClick={props.onAdd}
-            aria-label={`Add beads to ${sprint.name}`}
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href={sprintBoardHref(sprint.id)}
+            aria-label={`Open ${sprint.name} on the board`}
+            className={primaryButton}
+            style={{ background: "var(--brand)" }}
           >
-            Add beads
-          </button>
-        )}
-        {editable(sprint) && (
-          <button type="button" className={rowButton} disabled={readOnly} onClick={props.onEdit} aria-label={`Edit ${sprint.name}`}>
-            Edit
-          </button>
-        )}
-        {sprint.state === "planned" && (
-          <button type="button" className={rowButton} disabled={readOnly} onClick={props.onDelete} aria-label={`Delete ${sprint.name}`}>
-            Delete
-          </button>
-        )}
+            Open board
+          </Link>
+          <Link href={`/sprints/${encodeURIComponent(sprint.id)}`} className={secondaryButton}>
+            Plan
+          </Link>
+          {editable(sprint) && (
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={readOnly || !counted}
+              onClick={props.onAdd}
+              aria-label={`Add beads to ${sprint.name}`}
+            >
+              Add beads
+            </button>
+          )}
+          {editable(sprint) && (
+            <button
+              type="button"
+              className={secondaryButton}
+              disabled={readOnly}
+              onClick={props.onEdit}
+              aria-label={`Edit ${sprint.name}`}
+            >
+              Edit
+            </button>
+          )}
+        </div>
       </div>
-      <div className="flex items-center gap-[9px]">
+
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {capacity !== null && (
-          <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
-            <div
-              className="h-full rounded-full transition-[width]"
-              style={{ width: `${counted ? pct : 0}%`, background: over ? "var(--danger,#ef4444)" : "var(--brand)" }}
+          <div
+            data-testid="running-progress-bar"
+            className="flex h-[8px] min-w-[200px] flex-1 overflow-hidden rounded-[4px] bg-[var(--surface-3)]"
+          >
+            <span
+              data-testid="bar-done"
+              style={{ width: `${counted ? donePct : 0}%`, background: "var(--brand)" }}
+            />
+            <span
+              data-testid="bar-committed"
+              style={{
+                width: `${counted ? restPct : 0}%`,
+                background: over ? "var(--destructive)" : "var(--border-strong)",
+              }}
             />
           </div>
         )}
-        <span className="flex-shrink-0 font-mono text-[11px] text-[var(--text-3)]">
-          {counted ? row.committed : "…"}
-          {capacity !== null ? ` / ${capacity}` : ""} points
+        <span className="font-mono text-[12.5px] text-[var(--text)]">
+          {counted ? row.done : "…"} done · {counted ? row.committed : "…"} committed ·{" "}
+          {capacity !== null ? `${capacity} capacity` : "no limit"}
         </span>
       </div>
-      <div className="flex gap-3 text-[12px] text-[var(--text-3)]">
+
+      <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-2)]">
         {counted ? (
           <>
-            <span>{plural(row.beads, "bead")}</span>
-            {row.unsized > 0 && <span>{row.unsized} unsized</span>}
+            <span className="text-[var(--text)]">{plural(row.beads, "bead")}</span>
+            {row.projects.map((p) => (
+              <span
+                key={p.id}
+                data-testid="project-chip"
+                className="rounded-[5px] bg-[var(--surface-2)] px-2 py-[2px] text-[var(--text-2)]"
+              >
+                {p.name} {p.count}
+              </span>
+            ))}
+            <span className="flex-1" />
+            {row.unsized > 0 && <span>{plural(row.unsized, "bead")} with no size</span>}
           </>
         ) : (
           <span>{beadState === "failed" ? "Beads not counted" : "Counting beads…"}</span>
         )}
       </div>
-    </li>
+
+      {sprint.state === "closing" && <ClosingAlert sprint={sprint} readOnly={readOnly} />}
+    </div>
   );
 }
 
-function DeleteDialog({ row, beadState, onClose }: { row: SprintRow | null; beadState: BeadState; onClose: () => void }) {
-  const remove = useDeleteSprint();
-  const sprint = row?.sprint;
+function PlannedRowView(props: {
+  row: SprintRow;
+  beadState: BeadCountState;
+  readOnly: boolean;
+  onAdd: () => void;
+  onEdit: () => void;
+}) {
+  const { row, beadState, readOnly } = props;
+  const { sprint } = row;
+  const { capacity } = sprint;
+  const counted = beadState === "ready";
+  const pct = capacity !== null && capacity > 0 ? Math.min(100, Math.round((row.committed / capacity) * 100)) : 0;
+  const over = capacity !== null && row.committed > capacity;
+
   return (
-    <Dialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent>
-        <DialogTitle>Delete {sprint?.name}?</DialogTitle>
-        <DialogDescription>
-          {beadState !== "ready"
-            ? "The beads have not been read, so it is not known how many carry this sprint's label."
-            : row && row.beads > 0
-            ? `${plural(row.beads, "bead")} keep${row.beads === 1 ? "s" : ""} the label ${sprintLabel(row.sprint.id)} and will show up below as a label that matches no sprint.`
-            : "No bead carries this sprint's label."}
-        </DialogDescription>
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className={rowButton}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={remove.isPending}
-            onClick={() => {
-              if (!sprint) return;
-              remove.mutate(sprint.id, { onSuccess: onClose, onError: toastError });
-            }}
-            className="h-[30px] rounded-[9px] bg-destructive px-[12px] text-[12px] font-semibold text-white disabled:opacity-50"
-          >
-            Delete sprint
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <div
+      data-testid="sprint-row"
+      data-sprint-id={sprint.id}
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-border px-5 py-[13px]"
+    >
+      <div className="min-w-[130px] font-semibold text-[var(--text)]">
+        <Link href={`/sprints/${encodeURIComponent(sprint.id)}`} className="hover:underline">
+          {sprint.name}
+        </Link>
+      </div>
+      <div className="min-w-[180px] flex-1 text-[13px] text-[var(--text-2)]">
+        {formatDateRange(sprint.start, sprint.end)}
+      </div>
+      <div className="flex items-center gap-2 font-mono text-[12px] text-[var(--text-2)]">
+        {!counted ? (
+          <span>{beadState === "failed" ? "Beads not counted" : "Counting beads…"}</span>
+        ) : row.beads === 0 ? (
+          <span>{capacity !== null ? `empty · capacity ${capacity}` : "empty · no limit"}</span>
+        ) : (
+          <>
+            {capacity !== null && (
+              <span className="inline-block h-[6px] w-[64px] overflow-hidden rounded-full bg-[var(--surface-3)]">
+                <span
+                  className="block h-full rounded-full"
+                  style={{ width: `${pct}%`, background: over ? "var(--destructive)" : "var(--brand)" }}
+                />
+              </span>
+            )}
+            <span>
+              {capacity !== null
+                ? `${row.committed} / ${capacity} points · ${plural(row.beads, "bead")}`
+                : `${row.committed} points · ${plural(row.beads, "bead")} · no limit`}
+              {row.unsized > 0 ? ` · ${row.unsized} unsized` : ""}
+            </span>
+          </>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <Link
+          href={sprintBoardHref(sprint.id)}
+          aria-label={`Open ${sprint.name} on the board`}
+          className={rowButton}
+        >
+          Board
+        </Link>
+        <button
+          type="button"
+          className={rowButton}
+          disabled={readOnly || !counted}
+          onClick={props.onAdd}
+          aria-label={`Add beads to ${sprint.name}`}
+        >
+          Add beads
+        </button>
+        <button
+          type="button"
+          className={rowButton}
+          disabled={readOnly}
+          onClick={props.onEdit}
+          aria-label={`Edit ${sprint.name}`}
+        >
+          Edit
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function InlineCreateRow({
+  sprints,
+  today,
+  readOnly,
+}: {
+  sprints: readonly Sprint[];
+  today: string;
+  readOnly: boolean;
+}) {
+  const suggestion = React.useMemo(() => suggestNextSprint(sprints, today), [sprints, today]);
+  const [edited, setEdited] = React.useState<SprintDraft | null>(null);
+  const [errors, setErrors] = React.useState<SprintFormErrors>({});
+  const create = useCreateSprint();
+  const draft = edited ?? suggestion;
+
+  const set = (field: SprintFormField) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    setEdited({ ...draft, [field]: e.target.value });
+    if (errors[field] || errors.form) setErrors((prev) => ({ ...prev, [field]: undefined, form: undefined }));
+  };
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (readOnly || create.isPending) return;
+    const { input, errors: found } = checkSprintDraft(draft);
+    setErrors(found);
+    if (!input) return;
+    try {
+      await create.mutateAsync(input);
+      setEdited(null);
+      setErrors({});
+    } catch (err) {
+      if (err instanceof ApiError && err.status !== 403) setErrors({ form: err.message });
+      else toastError(err);
+    }
+  }
+
+  const errorMessage = errors.form ?? errors.name ?? errors.start ?? errors.end ?? errors.capacity;
+
+  return (
+    <form
+      data-testid="inline-create-sprint"
+      onSubmit={submit}
+      noValidate
+      className="flex flex-col gap-2 px-5 py-[11px]"
+    >
+      <div className="flex flex-wrap items-center gap-[10px]">
+        <input
+          aria-label="New sprint name"
+          placeholder="Sprint name"
+          className={`${inlineInput} w-[160px] focus:border-[var(--brand)]`}
+          value={draft.name}
+          onChange={set("name")}
+          disabled={readOnly}
+        />
+        <input
+          aria-label="New sprint start date"
+          type="date"
+          className={`${inlineInput} font-mono text-[12px]`}
+          value={draft.start}
+          onChange={set("start")}
+          disabled={readOnly}
+        />
+        <span className="text-[12.5px] text-[var(--text-2)]">to</span>
+        <input
+          aria-label="New sprint end date"
+          type="date"
+          className={`${inlineInput} font-mono text-[12px]`}
+          value={draft.end}
+          onChange={set("end")}
+          disabled={readOnly}
+        />
+        <input
+          aria-label="New sprint capacity"
+          inputMode="decimal"
+          placeholder="Capacity · blank = no limit"
+          className={`${inlineInput} min-w-[200px] flex-1 max-w-[240px]`}
+          value={draft.capacity}
+          onChange={set("capacity")}
+          disabled={readOnly}
+        />
+        <span className="flex-1" />
+        <button type="submit" disabled={readOnly || create.isPending} className={secondaryButton}>
+          Create sprint
+        </button>
+      </div>
+      {errorMessage && (
+        <p role="alert" data-testid="create-sprint-error" className="text-[12px] text-destructive">
+          {errorMessage}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function ClosedRowView({ sprint }: { sprint: Sprint }) {
+  const summary = sprint.summary;
+  const donePoints = summary ? summary.done.reduce((sum, b) => sum + b.points, 0) : 0;
+  const beadCount = summary ? summary.done.length + summary.spillover.length : 0;
+  const spilloverCount = summary ? summary.spillover.length : 0;
+
+  return (
+    <div
+      data-testid="sprint-row"
+      data-sprint-id={sprint.id}
+      className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border px-5 py-[11px] text-[13px] text-[var(--text-2)]"
+    >
+      <div className="min-w-[130px] font-medium text-[var(--text)]">
+        <Link href={`/sprints/${encodeURIComponent(sprint.id)}`} className="hover:underline">
+          {sprint.name}
+        </Link>
+      </div>
+      <div className="min-w-[180px] flex-1">{formatDateRange(sprint.start, sprint.end)}</div>
+      {summary ? (
+        <>
+          <span className="font-mono text-[12px]">
+            {donePoints} of {summary.plannedPoints} points · {plural(beadCount, "bead")}
+          </span>
+          <span className="min-w-[170px] text-[12.5px]">
+            {spilloverCount > 0 ? `${spilloverCount} went back to the backlog` : "all done"}
+          </span>
+        </>
+      ) : (
+        <span className="text-[12.5px] italic text-[var(--text-3)]">figures not recorded</span>
+      )}
+      <div className="flex items-center gap-2">
+        <Link
+          href={sprintBoardHref(sprint.id)}
+          aria-label={`Open ${sprint.name} on the board`}
+          className={rowButton}
+        >
+          Board
+        </Link>
+        <Link href={`/sprints/${encodeURIComponent(sprint.id)}`} className={rowButton}>
+          Summary
+        </Link>
+      </div>
+    </div>
   );
 }
 
 function OrphanSection({ orphans }: { orphans: Orphans }) {
   if (orphans.labels.length === 0 && orphans.multiple === 0) return null;
   return (
-    <section data-testid="orphan-labels" className="mt-6">
-      <h2 className="mb-[10px] text-[13px] font-[650] uppercase tracking-[.03em] text-[var(--text-3)]">
-        Labels that match no sprint
-      </h2>
-      <ul className="flex flex-col gap-[6px] text-[13px]">
-        {orphans.labels.map((o) => (
-          <li key={o.label}>
-            <span className="font-mono">{o.label}</span> on {plural(o.beads, "bead")}
-          </li>
-        ))}
-        {orphans.multiple > 0 && (
-          <li>{plural(orphans.multiple, "bead")} carry more than one sprint label.</li>
-        )}
-      </ul>
+    <section data-testid="orphan-labels" className="flex flex-col gap-2">
+      {orphans.labels.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-[10px] border border-dashed border-[var(--border-strong)] px-5 py-[13px]">
+          {orphans.labels.map((o) => (
+            <div key={o.label} className="text-[13px]">
+              <span className="font-semibold text-[var(--text)]">
+                {plural(o.beads, "bead")} outside any sprint.
+              </span>{" "}
+              <span className="text-[var(--text-2)]">
+                Carry the label <span className="font-mono text-[12px]">{o.label}</span>, and no
+                sprint starts on that day.
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {orphans.multiple > 0 && (
+        <p data-testid="multiple-sprint-labels" className="px-1 text-[12.5px] text-[var(--text-2)]">
+          {plural(orphans.multiple, "bead")} {orphans.multiple === 1 ? "carries" : "carry"} more
+          than one sprint label.
+        </p>
+      )}
     </section>
   );
 }
@@ -280,76 +584,147 @@ export function SprintsShell() {
   const sprintsQuery = useSprints();
   const beadsQuery = useAllBeads();
   useAllBeadsStream();
-  const [form, setForm] = React.useState<{ open: boolean; sprint: Sprint | null }>({ open: false, sprint: null });
-  const [deleting, setDeleting] = React.useState<SprintRow | null>(null);
+  const [editingId, setEditingId] = React.useState<string | null>(null);
   const [adding, setAdding] = React.useState<Sprint | null>(null);
 
   const sprints = React.useMemo(() => sprintsQuery.data?.sprints ?? [], [sprintsQuery.data]);
   const beads = React.useMemo<AllBead[]>(() => beadsQuery.data?.beads ?? [], [beadsQuery.data]);
   const failed = beadsQuery.data?.meta.failed ?? [];
-  const beadState: BeadState = beadsQuery.data ? "ready" : beadsQuery.error ? "failed" : "loading";
-  const rows = React.useMemo(() => rowsOf(sprints, beads), [sprints, beads]);
+  const beadState: BeadCountState = beadsQuery.data ? "ready" : beadsQuery.error ? "failed" : "loading";
+  const today = React.useMemo(() => (hydrated ? todayYMD() : "1970-01-01"), [hydrated]);
+
+  const runningRows = React.useMemo(
+    () =>
+      sprints
+        .filter(isRunning)
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((s) => rowOf(s, beads)),
+    [sprints, beads],
+  );
+  const plannedRows = React.useMemo(
+    () =>
+      sprints
+        .filter((s) => s.state === "planned")
+        .sort((a, b) => a.start.localeCompare(b.start))
+        .map((s) => rowOf(s, beads)),
+    [sprints, beads],
+  );
+  const closedSprints = React.useMemo(
+    () =>
+      sprints
+        .filter((s) => s.state === "closed")
+        .sort((a, b) => b.start.localeCompare(a.start)),
+    [sprints],
+  );
   const orphans = React.useMemo(() => orphansOf(sprints, beads), [sprints, beads]);
-  const openForm = (sprint: Sprint | null) => setForm({ open: true, sprint });
+
+  const editingRow = React.useMemo(() => {
+    if (!editingId) return null;
+    return (
+      runningRows.find((r) => r.sprint.id === editingId) ??
+      plannedRows.find((r) => r.sprint.id === editingId) ??
+      null
+    );
+  }, [editingId, runningRows, plannedRows]);
+
+  const stripSummary = sprintsQuery.data
+    ? `${runningRows.length} running · ${plannedRows.length} planned · ${closedSprints.length} closed`
+    : null;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-      <Header onCreate={() => openForm(null)} readOnly={readOnly} />
+      <header className="flex shrink-0 items-center gap-2 border-b border-border bg-[var(--surface)] px-5 py-3">
+        <div>
+          <h1 className="text-[15px] font-semibold leading-[1.25] text-[var(--text)]">Sprints</h1>
+          {stripSummary && (
+            <div data-testid="sprints-strip-summary" className="text-[11px] text-[var(--text-3)]">
+              {stripSummary}
+            </div>
+          )}
+        </div>
+      </header>
       <FailedNotice failed={failed} />
       {beadState === "failed" && (
         <div
           role="alert"
-          className="shrink-0 border-b border-destructive/40 bg-destructive/5 px-4 py-2 text-[12.5px] text-destructive"
+          className="shrink-0 border-b border-destructive/40 bg-destructive/5 px-5 py-2 text-[12.5px] text-destructive"
         >
           Couldn’t read the beads, so no sprint is counted: {(beadsQuery.error as Error).message}
         </div>
       )}
       <main className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-[860px] p-[28px]">
+        <div className="mx-auto flex w-full max-w-[1060px] flex-col gap-[26px] px-8 py-6 pb-10">
           {sprintsQuery.error ? (
             <p role="alert" className="text-destructive">
               Couldn’t read the sprints: {(sprintsQuery.error as Error).message}
             </p>
-          ) : sprintsQuery.isLoading ? (
+          ) : !sprintsQuery.data ? (
             <p className="text-[var(--text-3)]">Loading sprints…</p>
-          ) : rows.length === 0 ? (
-            <div className="flex flex-col items-center gap-3 rounded-[13px] border border-dashed border-[var(--border-strong)] p-8 text-[var(--text-3)]">
-              <p>No sprints yet.</p>
-              <button
-                type="button"
-                disabled={readOnly}
-                onClick={() => openForm(null)}
-                className="h-[36px] rounded-[9px] px-[14px] text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                style={{ background: "var(--brand)" }}
-              >
-                Create a sprint
-              </button>
-            </div>
           ) : (
-            <ul className="flex flex-col gap-[14px]">
-              {rows.map((row) => (
-                <SprintRowView
-                  key={row.sprint.id}
-                  row={row}
-                  beadState={beadState}
-                  readOnly={readOnly}
-                  onAdd={() => setAdding(row.sprint)}
-                  onEdit={() => openForm(row.sprint)}
-                  onDelete={() => setDeleting(row)}
-                />
-              ))}
-            </ul>
+            <>
+              {runningRows.length > 0 && (
+                <section data-testid="sprints-running" aria-label="Running" className="flex flex-col gap-[10px]">
+                  <h2 className={sectionHeading}>Running</h2>
+                  <div className="flex flex-col gap-3">
+                    {runningRows.map((row) => (
+                      <RunningCard
+                        key={row.sprint.id}
+                        row={row}
+                        today={today}
+                        beadState={beadState}
+                        readOnly={readOnly}
+                        onAdd={() => setAdding(row.sprint)}
+                        onEdit={() => setEditingId(row.sprint.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section data-testid="sprints-planned" aria-label="Planned" className="flex flex-col gap-[10px]">
+                <h2 className={sectionHeading}>Planned</h2>
+                <div className="rounded-[10px] border border-border bg-[var(--surface)]">
+                  {plannedRows.map((row) => (
+                    <PlannedRowView
+                      key={row.sprint.id}
+                      row={row}
+                      beadState={beadState}
+                      readOnly={readOnly}
+                      onAdd={() => setAdding(row.sprint)}
+                      onEdit={() => setEditingId(row.sprint.id)}
+                    />
+                  ))}
+                  {hydrated && <InlineCreateRow sprints={sprints} today={today} readOnly={readOnly} />}
+                </div>
+              </section>
+
+              {beadsQuery.data && <OrphanSection orphans={orphans} />}
+
+              {closedSprints.length > 0 && (
+                <section data-testid="sprints-closed" aria-label="Closed" className="flex flex-col gap-[10px]">
+                  <h2 className={sectionHeading}>Closed</h2>
+                  <div className="border-b border-border">
+                    {closedSprints.map((sprint) => (
+                      <ClosedRowView key={sprint.id} sprint={sprint} />
+                    ))}
+                  </div>
+                </section>
+              )}
+            </>
           )}
-          {beadsQuery.data && <OrphanSection orphans={orphans} />}
         </div>
       </main>
       <SprintForm
-        sprint={form.sprint}
-        open={form.open}
+        sprint={editingRow?.sprint ?? null}
+        open={editingRow !== null}
         readOnly={readOnly}
-        onOpenChange={(open) => setForm((f) => ({ ...f, open }))}
+        memberCount={editingRow?.beads ?? 0}
+        beadState={beadState}
+        failedProjects={failed}
+        onOpenChange={(open) => {
+          if (!open) setEditingId(null);
+        }}
       />
-      <DeleteDialog row={deleting} beadState={beadState} onClose={() => setDeleting(null)} />
       <SprintBeadPicker
         // Closed rather than left open under read-only mode: it holds nothing but a way to write.
         sprint={readOnly ? null : adding}

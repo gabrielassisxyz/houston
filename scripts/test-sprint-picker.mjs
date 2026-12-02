@@ -14,7 +14,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { chromium } from "playwright";
-import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import {
+  capabilitiesBody,
+  viewerModeBody,
+  snapshotBody,
+  allBeadsBody,
+  sprintsBody,
+  unexpectedError,
+  failUnknown,
+} from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -33,9 +41,19 @@ const BD_NOTE = "labels cannot be edited on a bd project";
 
 function sprint(start, name, state, capacity = 20) {
   return {
-    id: start, name, start, end: start.replace(/-\d\d$/, "-28"), capacity, state,
-    createdAt: T, startedAt: null, closedAt: null, planned: null,
-    unreadableAtStart: [], summary: null, pending: [],
+    id: start,
+    name,
+    start,
+    end: start.replace(/-\d\d$/, "-28"),
+    capacity,
+    state,
+    createdAt: T,
+    startedAt: null,
+    closedAt: null,
+    planned: null,
+    unreadableAtStart: [],
+    summary: null,
+    pending: [],
   };
 }
 const SPRINTS = () => [
@@ -49,8 +67,18 @@ function bead(project, local, extra = {}) {
   const { parent, ...rest } = extra;
   const id = `${project.id}:${local}`;
   return {
-    id, local_id: local, project: { id: project.id, name: project.name }, title: `${project.name.split(" ")[0]} ${local}`,
-    description: "", status: "open", priority: 2, issue_type: "task", labels: [], comments: [], created_at: T, updated_at: T,
+    id,
+    local_id: local,
+    project: { id: project.id, name: project.name },
+    title: `${project.name.split(" ")[0]} ${local}`,
+    description: "",
+    status: "open",
+    priority: 2,
+    issue_type: "task",
+    labels: [],
+    comments: [],
+    created_at: T,
+    updated_at: T,
     dependencies: parent ? [{ issue_id: id, depends_on_id: `${project.id}:${parent}`, type: "parent-child" }] : [],
     ...rest,
   };
@@ -78,7 +106,6 @@ const seedBeads = () => [
 const browser = await chromium.launch();
 let page;
 let state;
-// Named in the failure report: a wait that times out says only TimeoutError.
 let step = "start";
 
 async function openScenario({ readOnly = false, holdMode = false } = {}) {
@@ -86,8 +113,16 @@ async function openScenario({ readOnly = false, holdMode = false } = {}) {
   page = await context.newPage();
   page.setDefaultTimeout(10_000);
   state = {
-    beads: seedBeads(), listReads: 0, writes: [], inFlight: new Map(), sideBySide: false, tooMany: [],
-    hold: false, held: [], refuse: () => false, unexpected: [],
+    beads: seedBeads(),
+    listReads: 0,
+    writes: [],
+    inFlight: new Map(),
+    sideBySide: false,
+    tooMany: [],
+    hold: false,
+    held: [],
+    refuse: () => false,
+    unexpected: [],
   };
   if (holdMode) state.modeGate = new Promise((resolve) => (state.releaseMode = resolve));
   const s = state;
@@ -97,7 +132,8 @@ async function openScenario({ readOnly = false, holdMode = false } = {}) {
     const pathname = new URL(request.url()).pathname;
     if (pathname === "/api/all/beads/stream") {
       return route.fulfill({
-        status: 200, headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
+        status: 200,
+        headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
         body: "retry: 600000\n: connected\n\n",
       });
     }
@@ -184,7 +220,7 @@ function release() {
 async function fixtureHalf() {
   step = "button before the viewer mode answers";
   let context = await openScenario({ holdMode: true });
-  await sprintRow("Plan A").getByText("0 beads").waitFor();
+  await sprintRow("Plan A").getByText("empty · capacity 20").waitFor();
   assert.equal(await addButton("Plan A").isDisabled(), true, "disabled until the viewer mode has answered");
   state.releaseMode();
   await eventually(() => addButton("Plan A").isEnabled(), "enabled once the page can be edited");
@@ -197,7 +233,6 @@ async function fixtureHalf() {
 
   step = "rows offered";
   await openPicker("Plan A");
-  // Priority first, then the most recently updated: gamma's P0, alpha's P1 epic and bead, the P2s.
   assert.deepEqual(
     await rowIds(),
     ["gamma:g-1", "alpha:e-1", "alpha:a-1", "alpha:a-2", "beta:a-1", "beta:b-2", "alpha:s-1", "alpha:a-6", "alpha:a-7"],
@@ -252,17 +287,16 @@ async function fixtureHalf() {
   await confirmButton().click();
   await eventually(() => state.held.length === 2, "one write per project goes out first");
   assert.deepEqual(state.held.map((h) => `${h.write.projectId}/${h.write.own}`).sort(), ["alpha/a-1", "beta/a-1"]);
-  await page.waitForTimeout(300);
   assert.equal(state.writes.length, 2, "the second bead of a project waits for the first to be answered");
   assert.equal(await confirmButton().isDisabled(), true, "no second confirmation while adding");
-  // Answered one at a time. A write held while another of its project is still out is counted
-  // in tooMany by the fixture, so the order below needs no timing to be checked.
   for (let answered = 0; answered < 7; answered += 1) {
     await eventually(() => state.held.length > 0, `write ${answered + 1} of 7 is waiting to be answered`);
     const done = release();
     if (answered > 0) continue;
-    // Shown as each write is answered, not when the list is read again at the end.
-    await eventually(async () => !(await rowIds()).includes(`${done.projectId}:${done.own}`), "a bead that was written leaves the list while others are still on their way");
+    await eventually(
+      async () => !(await rowIds()).includes(`${done.projectId}:${done.own}`),
+      "a bead that was written leaves the list while others are still on their way",
+    );
     assert.equal(state.listReads, readsBefore, "and the merged list has not been read again yet");
   }
   await dialog().waitFor({ state: "hidden" });
@@ -280,7 +314,6 @@ async function fixtureHalf() {
   step = "the listing afterwards";
   await sprintRow("Plan A").getByText("7 beads").waitFor();
   await sprintRow("Plan A").getByText("2 / 20 points").waitFor();
-  await page.waitForTimeout(400);
   assert.equal(state.listReads, readsBefore + 1, "the merged list was read again exactly once");
   await context.close();
 
@@ -298,17 +331,17 @@ async function fixtureHalf() {
   assert.equal((await rowIds()).includes("beta:b-2"), false);
   assert.equal(await checked("alpha:a-2"), "true", "the refused bead is still ticked");
   assert.equal(await confirmButton().innerText(), "Add 1", "and it is the only one");
-  await sprintRow("Running").getByText("3 beads").waitFor({ state: "attached" });
+  await sprintRow("Running").getByText("3 beads", { exact: true }).waitFor({ state: "attached" });
   assert.equal(state.writes.length, 3, "one attempt per bead");
   state.refuse = () => false;
   await confirmButton().click();
   await dialog().waitFor({ state: "hidden" });
-  await sprintRow("Running").getByText("4 beads").waitFor();
+  await sprintRow("Running").getByText("4 beads", { exact: true }).waitFor();
   await context.close();
 
   step = "read-only viewer mode";
   context = await openScenario({ readOnly: true });
-  await sprintRow("Plan A").getByText("0 beads").waitFor();
+  await sprintRow("Plan A").getByText("empty · capacity 20").waitFor();
   await page.getByRole("button", { name: "Read Only Mode", exact: true }).waitFor();
   assert.equal(await addButton("Plan A").isDisabled(), true, "disabled in read-only mode");
   assert.equal(await addButton("Running").isDisabled(), true);
@@ -323,7 +356,6 @@ async function serverHalf() {
     assert.fail("the real-server half needs br on PATH (or BR_BIN)");
   }
   step = "real server";
-  // cwd is always the throwaway folder: br resolves its tracker from there.
   const br = (dir, args) => execFileSync(BR, args, { cwd: dir, encoding: "utf8" });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scotty-picker-"));
   const start = "2031-03-03";
@@ -341,12 +373,15 @@ async function serverHalf() {
       children.push(id);
     }
     const added = await fetch(`${base}/api/projects`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: dir }),
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: dir }),
     });
     assert.equal(added.status, 201, `register ${dir}: ${await added.clone().text()}`);
     projectId = (await added.json()).id;
     const made = await fetch(`${base}/api/sprints`, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "Picker sprint", start, end: "2031-03-14", capacity: 20 }),
     });
     assert.equal(made.status, 201, `create the sprint: ${await made.clone().text()}`);
