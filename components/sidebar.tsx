@@ -11,8 +11,7 @@ import { ResizeHandle } from "@/components/resize-handle";
 import { useResizableWidth } from "@/hooks/use-resizable-width";
 import { cn } from "@/lib/utils";
 import { navViews, type ViewNavItem } from "@/lib/views";
-import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
-import { Briefcase, Menu, Search } from "lucide-react";
+import { Briefcase, Search } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCapabilities } from "@/hooks/use-capabilities";
@@ -55,10 +54,9 @@ export function Sidebar({
   const { width, startResize } = useSidebarWidth();
   const pathname = usePathname();
   const caps = useCapabilities();
-  const workUrl = caps.data?.workDashboardUrl;
   const viewList = views ?? navViews(!!meta?.gamification);
   const showViews = viewList.length > 0;
-  const showWork = !!workUrl;
+  const showWork = caps.data?.work === true;
   const showSearch = caps.data?.notes === true;
   const showDestinations = showWork || showSearch;
   const workActive = pathname === "/work";
@@ -212,58 +210,6 @@ export function Sidebar({
         <BuildBadge />
       </div>
     </aside>
-  );
-}
-
-/**
- * The bar a narrow screen shows in place of the sidebar, and the sheet that opens the same
- * sidebar from it. Choosing a view or a project closes the sheet.
- */
-export function MobileSidebar(props: Omit<SidebarProps, "mobile" | "onProjectNavigate">) {
-  const [open, setOpen] = React.useState(false);
-  const { onView } = props;
-  const chooseView = React.useCallback(
-    (next: View) => {
-      onView?.(next);
-      setOpen(false);
-    },
-    [onView],
-  );
-  React.useEffect(() => {
-    const desktop = window.matchMedia("(min-width: 48rem)");
-    const onChange = (event: MediaQueryListEvent) => {
-      if (event.matches) setOpen(false);
-    };
-    desktop.addEventListener("change", onChange);
-    return () => desktop.removeEventListener("change", onChange);
-  }, []);
-
-  return (
-    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-[var(--surface)] px-3 py-2 md:hidden">
-      <Sheet open={open} onOpenChange={setOpen}>
-        <SheetTrigger
-          type="button"
-          aria-label="Open navigation and project menu"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-border bg-[var(--surface-2)] text-[var(--text-2)] hover:bg-[var(--surface-3)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand)]"
-        >
-          <Menu size={18} aria-hidden="true" />
-          <span className="sr-only">Open navigation and project menu</span>
-        </SheetTrigger>
-        <SheetContent
-          side="left"
-          className="w-[min(88vw,300px)] max-w-[88vw] gap-0 overflow-hidden border-r border-border bg-[var(--surface)] p-0"
-        >
-          <SheetTitle className="sr-only">Project and view navigation</SheetTitle>
-          <SheetDescription className="sr-only">
-            Choose a project or review view.
-          </SheetDescription>
-          <Sidebar {...props} mobile onView={chooseView} onProjectNavigate={() => setOpen(false)} />
-        </SheetContent>
-      </Sheet>
-      <div className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-[var(--text)]">
-        Houston
-      </div>
-    </div>
   );
 }
 

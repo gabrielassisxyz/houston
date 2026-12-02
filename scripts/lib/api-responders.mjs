@@ -17,7 +17,8 @@
 import assert from "node:assert/strict";
 
 export const DEFAULT_CAPABILITIES = Object.freeze({
-  workDashboardUrl: null,
+  work: false,
+  humanActor: "reviewer",
   chain: false,
   notes: false,
   obsidianVault: null,

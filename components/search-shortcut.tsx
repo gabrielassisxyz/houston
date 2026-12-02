@@ -1,8 +1,8 @@
 "use client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchCapabilities, type Capabilities } from "@/hooks/use-capabilities";
+import { useQueryClient } from "@tanstack/react-query";
+import type { Capabilities } from "@/hooks/use-capabilities";
 import { hasOpenOverlay } from "@/hooks/use-app-keyboard";
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -34,29 +34,21 @@ function useCapabilitiesSnapshot(): Capabilities | undefined {
  * query provider so it can read the capabilities; the per-project keyboard
  * layer cannot host it because it only mounts in the project shell.
  *
- * Its own read keeps a separate query key: a second subscription to
- * `["capabilities"]` next to the sidebar's breaks the hydration of every
- * page when notes are configured. Because this component mounts on every
- * page, the read also happens on `/sprints` and `/sprints/[id]`, which
- * otherwise read no capabilities. The extra request per page is the cost of
- * keeping the shortcut's enablement independent of whichever shell the page
- * happens to render.
+ * The frame owns the one `["capabilities"]` subscription; this component
+ * keeps reading the cache without subscribing, because a second
+ * subscription next to the frame's breaks the hydration of every page when
+ * notes are configured. With the frame on every page there is no page that
+ * reads no capabilities, so no second request is needed.
  *
  * On /search itself it focuses the query box instead of navigating, which
- * would drop the filters in the URL. It cannot fire from inside the framed
- * work dashboard: key events in the frame never reach this window. The
- * current address is read from `window.location` in the handler, so the
- * component never subscribes to the router during render.
+ * would drop the filters in the URL. The current address is read from
+ * `window.location` in the handler, so the component never subscribes to
+ * the router during render.
  */
 export function SearchShortcut() {
   const router = useRouter();
   const cached = useCapabilitiesSnapshot();
-  const own = useQuery({
-    queryKey: ["notes-capabilities"],
-    queryFn: ({ signal }) => fetchCapabilities(signal),
-    retry: false,
-  });
-  const caps = cached ?? own.data;
+  const caps = cached;
   const enabled = caps?.notes === true;
   const enabledRef = React.useRef(enabled);
 

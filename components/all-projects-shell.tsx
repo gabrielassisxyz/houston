@@ -14,7 +14,6 @@ import {
 } from "@/lib/aggregate";
 import { makeIndex } from "@/lib/beads-view";
 import { filtersFromSearchParams } from "@/lib/filters";
-import { allProjectsViews, type View } from "@/lib/views";
 import { useAllBeads, useAllBeadsStream } from "@/hooks/use-all-beads";
 import { useUrlState } from "@/hooks/use-url-state";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
@@ -24,8 +23,6 @@ import { ListView } from "@/components/list-view";
 import { EpicsView } from "@/components/epics-view";
 import { BeadDetailDrawer } from "@/components/bead-detail-drawer";
 import { CreateBeadModal } from "@/components/create-bead-modal";
-import { ReadOnlyBanner } from "@/components/read-only-banner";
-import { MobileSidebar, Sidebar } from "@/components/sidebar";
 import { SprintBoardBar } from "@/components/sprints/sprint-board-bar";
 import { ProjectChooser, type ProjectChoice } from "@/components/project-chooser";
 import {
@@ -36,7 +33,6 @@ import {
 
 const MAX_TRAIL = 25;
 
-const ALL_VIEWS = allProjectsViews();
 type AllView = "board" | "list" | "epics";
 
 function viewOf(requested: string | null): AllView {
@@ -238,11 +234,6 @@ function Header() {
 export function AllProjectsShell() {
   const { searchParams, updateUrl } = useUrlState();
   const view = viewOf(searchParams.get("view"));
-  // Only the view changes: the filters ride along, as they do on a project's page.
-  const setView = React.useCallback(
-    (next: View) => updateUrl((params) => params.set("view", next)),
-    [updateUrl],
-  );
   const { data, isLoading, error } = useAllBeads();
   useAllBeadsStream();
 
@@ -333,14 +324,6 @@ export function AllProjectsShell() {
   const errorMessage = error ? (error as Error).message : undefined;
   const humanAllowlist = data?.meta.humanAllowlist ?? [];
   const handlers = { humanAllowlist, readOnly, selectBead, openDetail, pushDetail, openEpic, openCreate };
-  // This page's context carries no project meta, so the actor's name is handed over.
-  const sidebar = {
-    view,
-    onView: setView,
-    projectId: ALL_PROJECT_ID,
-    views: ALL_VIEWS,
-    actorName: data?.meta.humanActor,
-  };
 
   return (
     <AppProvider
@@ -361,12 +344,9 @@ export function AllProjectsShell() {
         doneWindowDefault: "none",
       }}
     >
-      <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-        <ReadOnlyBanner />
-        <MobileSidebar {...sidebar} />
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground text-sm">
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar {...sidebar} />
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <Header />
             {/* The epics view obeys no filter here, so it is never the view of one sprint. */}
             {view !== "epics" && <SprintBoardBar />}

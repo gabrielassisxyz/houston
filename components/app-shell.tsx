@@ -9,7 +9,6 @@ import { useLastView } from "@/hooks/use-last-view";
 import { useTheme } from "@/components/theme-provider";
 import { makeIndex } from "@/lib/beads-view";
 import { AppProvider, type DetailAction } from "@/components/app-context";
-import { MobileSidebar, Sidebar } from "@/components/sidebar";
 import { Board } from "@/components/board/board";
 import { FocusView } from "@/components/focus-view";
 import { ListView } from "@/components/list-view";
@@ -25,7 +24,6 @@ import { BeadDetailDrawer } from "@/components/bead-detail-drawer";
 import { CreateBeadModal } from "@/components/create-bead-modal";
 import { KeyboardLayer } from "@/components/keyboard-layer";
 import { NotificationWatcher } from "@/components/notification-watcher";
-import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useNotificationActivation } from "@/hooks/use-notifications";
 
@@ -63,8 +61,8 @@ export function AppShell({ projectId }: { projectId: string }) {
 
   const { data, isLoading, error } = useBeads(projectId);
   // Live push: refetch the moment this project's .beads/ mutates, instead of
-  // waiting for the fallback poll interval. `live` drives the sidebar indicator.
-  const { live } = useBeadsStream(projectId);
+  // waiting for the fallback poll interval.
+  useBeadsStream(projectId);
   const beads = React.useMemo(() => data?.beads ?? [], [data]);
   const index = React.useMemo(() => makeIndex(beads), [beads]);
   const viewerMode = useViewerMode();
@@ -201,24 +199,9 @@ export function AppShell({ projectId }: { projectId: string }) {
         openEpic,
       }}
     >
-      <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-        <ReadOnlyBanner />
-        <MobileSidebar
-          view={view}
-          onView={setView}
-          kind={data?.meta?.kind}
-          projectId={projectId}
-          live={live}
-        />
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground text-sm">
         <div className="flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar
-          view={view}
-          onView={setView}
-          kind={data?.meta?.kind}
-          projectId={projectId}
-          live={live}
-        />
-        <main className="relative flex min-w-0 flex-1 flex-col">
+        <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {errorMessage && view !== "settings" ? (
             <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-md rounded-lg border border-destructive/40 bg-destructive/5 p-6 text-center">

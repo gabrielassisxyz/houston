@@ -2,9 +2,8 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AppProvider } from "@/components/app-context";
-import { MobileSidebar, Sidebar } from "@/components/sidebar";
 import type { Bead } from "@/lib/schema";
-import { useCapabilities } from "@/hooks/use-capabilities";
+import { useFrameCapabilities } from "@/components/shell/frame-capabilities";
 import { useUrlState } from "@/hooks/use-url-state";
 import { SEARCH_PAGE_ID } from "@/lib/aggregate";
 import { obsidianLink } from "@/lib/obsidian-link";
@@ -66,7 +65,7 @@ function Snippet({ text }: { text: string }) {
 }
 
 export function SearchShell() {
-  const caps = useCapabilities();
+  const { caps, isPending: capsPending, isError: capsError } = useFrameCapabilities();
   const { searchParams, updateUrl } = useUrlState();
 
   const qParam = searchParams.get("q") ?? "";
@@ -151,8 +150,8 @@ export function SearchShell() {
   );
 
   const trimmedQ = qParam.trim();
-  const notesOn = caps.data?.notes === true;
-  const vault = caps.data?.obsidianVault ?? null;
+  const notesOn = caps.notes === true;
+  const vault = caps.obsidianVault ?? null;
   const offsetNum = offsetParam === "" ? 0 : Number(offsetParam);
 
   const search = useQuery({
@@ -194,7 +193,7 @@ export function SearchShell() {
       }
       return { kind: "ok", answer: body as SearchAnswer };
     },
-    enabled: notesOn && trimmedQ !== "" && !caps.isPending,
+    enabled: notesOn && trimmedQ !== "" && !capsPending,
     retry: false,
   });
 
@@ -217,9 +216,9 @@ export function SearchShell() {
   );
 
   let body: React.ReactNode;
-  if (caps.isPending) {
+  if (capsPending) {
     body = <p role="status">{CHECKING}</p>;
-  } else if (caps.isError && !caps.data) {
+  } else if (capsError) {
     body = (
       <div role="status">
         <p>{CAPS_FAILED}</p>
@@ -351,11 +350,9 @@ export function SearchShell() {
 
   return (
     <AppProvider value={providerValue}>
-      <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-        <MobileSidebar projectId={SEARCH_PAGE_ID} views={[]} />
+      <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground text-sm">
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <Sidebar projectId={SEARCH_PAGE_ID} views={[]} />
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <main
               aria-label="Busca"
               lang="pt-BR"
