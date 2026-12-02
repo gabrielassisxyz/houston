@@ -95,22 +95,41 @@ ignores for the same reason.
 There is no test runner and no `npm test`. The tests are standalone scripts under `scripts/`,
 run one at a time, and they come in three kinds:
 
-- **Pure**, no server: `node scripts/test-blocking.mjs`, `node scripts/test-install-services.mjs`, `node scripts/test-loopback-url.mjs`, `node scripts/test-doc-links.mjs`, `node scripts/test-external-ref.mjs`, `node scripts/test-config-values.mjs`, `node scripts/test-snapshot.mjs`, `node scripts/test-outbound-links.mjs`, `node scripts/test-chain.mjs`, `node scripts/test-notes-service.mjs`, `node scripts/test-notes-backup.mjs` (needs `sqlite3` on `PATH`).
+- **Pure**, no server: `node scripts/test-blocking.mjs`, `node scripts/test-install-services.mjs`, `node scripts/test-loopback-url.mjs`, `node scripts/test-doc-links.mjs`, `node scripts/test-external-ref.mjs`, `node scripts/test-config-values.mjs`, `node scripts/test-snapshot.mjs`, `node scripts/test-outbound-links.mjs`, `node scripts/test-chain.mjs`, `node scripts/test-notes-service.mjs`, `node scripts/test-notes-backup.mjs` (needs `sqlite3` on `PATH`), `node scripts/test-work-probe.mjs`, `node scripts/test-snapshot-contract-check.mjs`, `node scripts/test-work-status.mjs`, `node scripts/test-work-compare.mjs`, `node scripts/test-work-filter.mjs`, `node scripts/test-work-no-raw-html.mjs`, `node scripts/test-work-pipeline.mjs`, `node scripts/test-work-observability.mjs`, `node scripts/test-work-draft.mjs`, `node scripts/test-work-series.mjs`.
   They test scripts directly or load a module from `lib/` without a build (TypeScript transpile,
   then `vm`).
 - **Server-backed**: they drive the app over HTTP and need `SCOTTY_TEST_URL`. Run them through
   the wrapper, which starts an isolated server from the current build, runs the command and
-  stops the server: `scripts/with-server.sh 3211 node scripts/test-br-store.mjs`.
+  stops the server: `scripts/with-server.sh 3211 node scripts/test-br-store.mjs`. Phase 4 adds
+  `scripts/test-work-snapshot-routes.mjs` and `scripts/test-links-batch.mjs` (uses throwaway `br`
+  trackers under `os.tmpdir()`; skipped when `br` is not installed).
 - **Browser**: Playwright scripts that answer the API from fixtures. The same wrapper runs them:
   `scripts/with-server.sh 3211 node scripts/test-br-gates.mjs`. Every script that
   intercepts an `/api/` route answers the five shared reads (capabilities, the
   work snapshot summary, the viewer mode, the all-projects beads and the sprints
   list) from `scripts/lib/api-responders.mjs` and fails any other request with
   its method and path in the message, so a new request fails by name.
-  `scripts/test-api-responders.mjs` proves that contract with a normal launch.
+  `scripts/test-api-responders.mjs` proves that contract with a normal launch. Phase 4 adds
+  `scripts/test-alert-token.mjs`, `scripts/test-api-responders.mjs`, `scripts/test-frame.mjs`,
+  `scripts/test-switcher.mjs`, `scripts/test-work-snapshot-hook.mjs`,
+  `scripts/test-settings-projects.mjs`, `scripts/test-home.mjs`,
+  `scripts/test-work-incidents.mjs`, `scripts/test-work-incident-detail.mjs`,
+  `scripts/test-work-approvals-changes.mjs`, `scripts/test-work-tracker.mjs`,
+  `scripts/test-work-pipeline-ui.mjs`, `scripts/test-work-load-ui.mjs`,
+  `scripts/test-work-observability-ui.mjs`, `scripts/test-work-draft-ui.mjs`,
+  `scripts/test-overnight.mjs`, `scripts/test-work-collect-ui.mjs`,
+  `scripts/test-bead-card-meta.mjs` and `scripts/test-sprint-orphans.mjs`.
 
-Some scripts, for example `scripts/test-work-config.mjs`, `scripts/test-work-probe.mjs` and `scripts/test-pipeline-repo.mjs`, have a pure half and a server half and run the second only when `SCOTTY_TEST_URL`
-is set, so run those both ways.
+Some scripts have both a pure half and a server-backed half and run the second only when
+`SCOTTY_TEST_URL` is set, so run them both ways: `scripts/test-work-config.mjs`,
+`scripts/test-pipeline-repo.mjs`, `scripts/test-config-public.mjs`,
+`scripts/test-work-collect.mjs` and `scripts/test-work-load.mjs`. The server halves of
+`scripts/test-config-public.mjs` and `scripts/test-work-collect.mjs` need a seeded config file
+holding a collection token (`node scripts/test-config-public.mjs --write-seed /tmp/seed.json` or
+`node scripts/test-work-collect.mjs --write-seed /tmp/seed.json`, then
+`SCOTTY_TEST_CONFIG=/tmp/seed.json scripts/with-server.sh 3211 node scripts/test-config-public.mjs`
+and likewise for `scripts/test-work-collect.mjs`). `scripts/test-work-config.mjs` runs its server
+half both as is and with a seed written by `scripts/test-work-collect.mjs`.
 
 What has to be true for a run to mean anything:
 
@@ -122,10 +141,11 @@ What has to be true for a run to mean anything:
   `test-board-sorting`, `test-dependency-rows`, `test-epic-focus`, `test-focus`,
   `test-focus-grouping`, `test-keyboard`, `test-read-only`, `test-review-links` and
   `test-search-typing`. Without it each one fails on an assertion about a read-only control,
-  which reads like a regression and is not one. Do not set it for every run: eight scripts fail
+  which reads like a regression and is not one. Do not set it for every run: nine scripts fail
   under it, because they write through the API or expect a page that can be edited. They are
   `test-all-page-writes`, `test-br-store`, `test-close-actor`, `test-label-edits`,
-  `test-project-chip`, `test-sprint-picker`, `test-sprint-run` and `test-sprints`. Every other script passes either way. A new script
+  `test-project-chip`, `test-sprint-orphans`, `test-sprint-picker`, `test-sprint-run` and
+  `test-sprints`. Every other script passes either way. A new script
   that writes through the API joins the second list, and its own read-only case goes through
   the viewer-mode cookie, not through the launch. Before calling a script red on `main`, run it
   both ways.

@@ -72,8 +72,9 @@ Re-running `scripts/install-services.sh` is idempotent and preserves an existing
 launchctl print "gui/$(id -u)/houston.hub"
 ```
 
-Open `http://127.0.0.1:3300` in your browser. Before registering any repository, the project list is
-empty (not the Houston checkout itself).
+Open `http://127.0.0.1:3300` in your browser. Houston opens on **Início (`/`)**; before registering
+any repository, it reports that no projects are registered and links to **Ajustes (`/settings`)** to
+add one (the Houston checkout itself is not registered).
 
 To test a clean restart and verify the child process is replaced:
 
@@ -84,10 +85,48 @@ launchctl print "gui/$(id -u)/houston.hub"
 
 Confirm that the reported PID changes and the app answers again on `http://127.0.0.1:3300`.
 
-## Work dashboard
+## Home, overnight, and work screens
 
-Houston frames the work dashboard, a page served by a local collector program on the work machine,
-at the route `/work`. The collector's address is stored in `config.json` as `workDashboardUrl`.
+Houston renders its pages inside one navigation frame:
+
+- **Início (`/`)** — Home page showing today's date, an overnight strip and work summary cards (when
+  `snapshotPath` is configured), and cross-project in-progress and next-ready tasks.
+- **Madrugada (`/overnight`)** — Overnight briefing showing new incidents since the comparison
+  reference (opening into incident detail), today's daily load alongside up to four earlier days,
+  and 24-hour service series (falling back to log and APM summaries when no series is collected).
+- **Work screens** — Eight native screens under the **Trabalho** navigation group once
+  `snapshotPath` is configured (`/work` redirects to `/work/incidents`), read from the local
+  snapshot file ([snapshot-format.md](snapshot-format.md)):
+  - **Incidentes (`/work/incidents`)** and **incident detail (`/work/incidents/[key]`)** —
+    Filterable incident list with type chips and comparison marks; clicking a row opens its detail
+    view with queue navigation, attributes, notes, tasks, attachments, and transcript.
+  - **Aprovações (`/work/approvals`)** — Read-only list of pending approvals with text filtering
+    and external ticket links.
+  - **CHGs (`/work/changes`)** — Change requests with their scheduled windows and external ticket
+    links.
+  - **Work tracker (`/work/tracker`)** — Stories, bugs, tasks, subtasks, and catalog request items
+    (RITMs), with a **Relacionados** column resolving linked epics, bead counts, and note counts.
+  - **Preparar item (`/work/draft`)** — Local draft workspace for structuring task, bug, and story
+    write-ups with live preview, pre-check hints, and clipboard copy (makes no API requests of its
+    own).
+  - **Esteira (`/work/pipeline`)** — Delivery pipeline status across repositories: runs waiting on
+    gates or schedules, pull request anomalies, recent failures over 14 days, open-PR notices, and
+    unconfirmed reads with call budget.
+  - **Carga diária (`/work/load`)** — Daily batch load verdict, run facts, five-day timeline track,
+    dispatch and alarm details, and a session-expired banner showing `workRenewCommand` when
+    configured.
+  - **Observabilidade (`/work/observability`)** — Per-service log errors, APM metrics, and monitor
+    states joined across the three observability sources.
+- **Ajustes (`/settings`)** — Lists registered repositories and lets you add or remove them without
+  modifying files on disk.
+
+## Collector address
+
+The work screens read the local snapshot file at `snapshotPath`. To trigger on-demand refreshes from
+the **Atualizar dados** button in the header of Início, Madrugada, and the snapshot-backed work
+screens (`POST /api/work/collect` and `GET /api/work/collect/status`), configure both the local
+collector's address (`workDashboardUrl`) and the shared secret (`workDashboardToken`, below) in
+`config.json`.
 
 ### Address rules
 
@@ -133,33 +172,15 @@ replacing the other fields, then load it again with
 `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/houston.hub.plist"`. The file
 is read once and is not edited while the service runs, as the operational rules below say.
 
-### When the collector is not running
-
-`/work` probes the configured address with `POST /api/work/probe` and keeps the frame unmounted
-until the probe answers. When nothing answers there it shows
-`O painel do trabalho não respondeu em <address>.` with the hint
-`Inicie o servidor do collector e tente de novo.` and a `Tentar de novo` button that probes
-again. When no address is configured it shows `O painel do trabalho não está configurado.` and
-names `workDashboardUrl` with a restart of Houston.
-
 ### Collector over https with a keychain-only certificate
 
-When the collector serves `https` with a certificate only the macOS keychain trusts and `/work`
-says the dashboard is not answering, teach the hub's Node to trust the system store. Add
+When the collector serves `https` with a certificate only the macOS keychain trusts and collection
+requests answer `unavailable`, teach the hub's Node to trust the system store. Add
 `NODE_EXTRA_CA_CERTS` or `NODE_OPTIONS=--use-system-ca` to the plist's `EnvironmentVariables`,
 never a bare flag in `ProgramArguments`, which `bin/houston-web.mjs` does not pass on to
 `next start`. Check the edited plist with `plutil -lint`, then reload it with `bootout` followed
 by `bootstrap`. Re-running `scripts/install-services.sh` rewrites the plist and drops the edit,
 so keep the change outside the installer.
-
-### Collector refuses to be framed
-
-When the frame stays blank or shows a refusal (a `403`, say), the collector's own server refuses
-to be framed. `X-Frame-Options` cannot name one allowed origin (its values are `DENY` and
-`SAMEORIGIN`), so an origin-specific allowance is a
-`Content-Security-Policy: frame-ancestors http://127.0.0.1:3300` on that document's response,
-with `X-Frame-Options` removed for it. A check on the request's fetch-metadata headers is relaxed
-the same way, for that document load only.
 
 ## Collection token
 
@@ -240,7 +261,7 @@ curl -X PUT http://127.0.0.1:3300/api/config \
 ```
 
 Clear it with an empty string (`""`), which removes it like `null` does. Or stop the service and
-edit the file, as the work-dashboard section above says: `launchctl bootout`, edit the existing
+edit the file, as the collector-address section above says: `launchctl bootout`, edit the existing
 JSON object without replacing the other fields, `launchctl bootstrap`.
 
 ## Chain: stories, tickets and the delivery pipeline
@@ -276,21 +297,22 @@ empty string (`""`), which removes it like `null` does; clear the owner list wit
 other field sent alongside is applied as well, so send only these keys when that is all that
 should change.
 
-Or stop the service first and edit the file, as the work-dashboard section above says:
+Or stop the service first and edit the file, as the collector-address section above says:
 `launchctl bootout`, edit the existing JSON object without replacing the other fields,
-`launchctl bootstrap`. Setting `snapshotPath` also turns the chain on: the capabilities answer
-reports it, and the chain UI reads through it.
+`launchctl bootstrap`. Setting `snapshotPath` turns on the work screens, Madrugada, the work cards
+on Início, and the chain: the capabilities answer reports both `work` and `chain`.
 
 ### The snapshot file
 
 A local collector program on the work machine writes the snapshot file Houston reads at
-`snapshotPath`. The file is JSON with `schema_version` 1 and a `sources` object: the ticket
-sources (`incidents`, `changes`, `work_tracker_stories`, `work_tracker_bugs`,
-`work_tracker_tasks`, `work_tracker_subtasks`, `ritms`), plus `approvals` and `pipeline`.
-Houston reads the configured path on demand and parses it again only when the file changed; when
-the path is unset or the file cannot be read, the chain answers carry the reason instead of
-tracker and pipeline data. Point `snapshotPath` at the absolute path where the collector writes
-that file.
+`snapshotPath` (see [snapshot-format.md](snapshot-format.md) for the full version 1 format). For
+the chain, the file carries `schema_version` 1 and a `sources` object with the ticket sources
+(`incidents`, `changes`, `work_tracker_stories`, `work_tracker_bugs`, `work_tracker_tasks`,
+`work_tracker_subtasks`, `ritms`), plus `approvals` and `pipeline`; the work screens and Madrugada
+also read `daily_load`, the observability sources, `series`, and `comparison`. Houston reads the
+configured path on demand and parses it again only when the file changed; when the path is unset or
+the file cannot be read, the chain answers carry the reason instead of tracker and pipeline data.
+Point `snapshotPath` at the absolute path where the collector writes that file.
 
 ### References on beads
 
@@ -303,8 +325,8 @@ refuses the second write.
 ### The pipeline repository
 
 Each project names at most one pipeline repository as `owner/name` in lowercase (for example
-`org/repo-a`), kept on the project entry rather than in the global keys. Set it in Settings, in
-the project card's pipeline field, or through `PATCH /api/projects/[id]` with
+`org/repo-a`), kept on the project entry rather than in the global keys. Set it in the project's
+Settings view, in the project card's pipeline field, or through `PATCH /api/projects/[id]` with
 `{"pipelineRepo": "org/repo-a"}`. Saving an empty string clears it. Only a project that names
 one carries a pipeline part, built from the snapshot's pipeline records for that repository.
 
@@ -430,9 +452,9 @@ stops, prints which step failed, and leaves the service unloaded; fix the issue 
 - **Give every work repository its own tracker prefix.** Initialize each repository's tracker with
   a distinct prefix (`br init --prefix <short-id>`) so bead IDs stay unambiguous across projects.
 - **Register projects through the app, not by editing `config.json` while it runs.** The server
-  reads `config.json` once at startup and caches it in memory; use the project picker in the UI to
-  add or remove repositories.
+  reads `config.json` once at startup and caches it in memory; use **Ajustes (`/settings`)** in the
+  UI to add or remove repositories.
 - **Restart the service through `launchctl`, never with `kill -9`.** Sending an uncatchable
-  signal to `bin/houston-web.mjs` terminates the launcher without forwarding shutdown to its
+  signal to `bin/houston-web.mjs` terminates it without forwarding shutdown to its
   `next start` child, leaving the child holding the port. Always use
   `launchctl kickstart -k "gui/$(id -u)/houston.hub"` (or `bootout`/`bootstrap`).
