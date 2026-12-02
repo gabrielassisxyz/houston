@@ -8,12 +8,12 @@ import { homeBeadHref, incompleteProjectsMessage, selectHomeTasks } from "./home
 
 function TaskRow({ bead, kind }: { bead: AllBead; kind: "in_progress" | "next" }) {
   const isNext = kind === "next";
-  // Full navigation rather than Next.js <Link> because AllProjectsShell seeds
-  // `?bead=` from `window.location.search` in a useState initializer, which
-  // reads the previous route's empty query during a soft-navigation transition.
+  // A client navigation: AllProjectsShell seeds `?bead=` from `useSearchParams()`,
+  // which holds the incoming address during the transition.
   return (
-    <a
+    <Link
       href={homeBeadHref(bead.id)}
+      prefetch={false}
       data-home-task={bead.id}
       data-home-task-kind={kind}
       className={cn(
@@ -45,7 +45,7 @@ function TaskRow({ bead, kind }: { bead: AllBead; kind: "in_progress" | "next" }
       >
         {displayId(bead)} · P{bead.priority}
       </span>
-    </a>
+    </Link>
   );
 }
 
