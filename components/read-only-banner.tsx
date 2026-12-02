@@ -51,7 +51,7 @@ export function ReadOnlyBanner() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent data-viewer-dialog>
         <DialogTitle>Read Only Mode</DialogTitle>
-        <DialogDescription>Editing is disabled for this browser session. Changes here apply to tabs sharing this session, not other browsers.</DialogDescription>
+        <DialogDescription>Tracker writes are disabled for this browser session. App settings can still be changed. Changes here apply to tabs sharing this session, not other browsers.</DialogDescription>
         <fieldset className="flex gap-4">
           <legend className="mb-2 font-medium">Banner size</legend>
           {["small", "large"].map((size) => <label key={size} className="flex items-center gap-2 capitalize">

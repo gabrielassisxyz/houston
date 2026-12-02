@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Folder, FolderOpen, Home, ArrowUp, Check, Loader2, AlertTriangle } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { api } from "@/lib/api-client";
+import { allBeadsKey } from "@/hooks/use-all-beads";
 
 export function FolderBrowserModal({
   open,
@@ -46,6 +47,7 @@ function Browser({ onClose }: { onClose: () => void }) {
     mutationFn: (p: string) => api.projects.add(p),
     onSuccess: (entry) => {
       qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: allBeadsKey });
       toast.success(`Added ${entry.name}`);
       onClose();
       router.push(`/p/${entry.id}`);
