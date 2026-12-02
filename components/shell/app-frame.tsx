@@ -38,6 +38,8 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/all" || pathname.startsWith("/p/")) return "/all";
   if (pathname === "/sprints" || pathname.startsWith("/sprints/")) return "/sprints";
   if (pathname === "/work/incidents" || pathname.startsWith("/work/incidents/")) return "/work/incidents";
+  if (pathname === "/work/approvals") return "/work/approvals";
+  if (pathname === "/work/changes") return "/work/changes";
   if (pathname === "/work/draft") return "/work/draft";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
@@ -253,6 +255,18 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
           label: "Incidentes",
           lang: true,
           count: <WorkEntryCount sourceKey="incidents" testId="frame-count-incidents" />,
+        },
+        {
+          href: "/work/approvals",
+          label: "Aprovações",
+          lang: true,
+          count: <WorkEntryCount sourceKey="approvals" testId="frame-count-approvals" />,
+        },
+        {
+          href: "/work/changes",
+          label: "CHGs",
+          lang: true,
+          count: <WorkEntryCount sourceKey="changes" testId="frame-count-changes" />,
         },
         { href: "/work/draft", label: "Preparar item", lang: true },
       ]

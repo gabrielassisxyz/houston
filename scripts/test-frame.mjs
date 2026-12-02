@@ -418,8 +418,9 @@ try {
 
   // --- 404 on a work route with no screen ---
   step = "work 404";
-  const missing = await page.goto(`${base}/work/approvals`);
-  assert.equal(missing?.status(), 404, "/work/approvals is a 404 until its screen lands");
+  // A route no screen will ever take, so the check does not move each time a screen lands.
+  const missing = await page.goto(`${base}/work/no-such-screen`);
+  assert.equal(missing?.status(), 404, "/work/no-such-screen is a 404");
 
   // --- work=true: the Incidentes entry's count reads the snapshot ---
   step = "work true reads the snapshot for the Incidentes count";
