@@ -297,7 +297,7 @@ try {
   step = "cold load sidebar";
   let state = await openScenario({ width: 1440 });
   await page.goto(`${base}/`);
-  await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
   await eventually(async () => state.capsGets > 0, "capabilities answered on cold load");
   assert.equal(state.capsGets, 1, "one capabilities request on a cold load");
   assert.equal(state.snapshotGets, 0, "no snapshot request on a cold load when no entry has a count");
@@ -379,7 +379,7 @@ try {
   step = "900px sidebar";
   state = await openScenario({ width: 900 });
   await page.goto(`${base}/`);
-  await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
   await eventually(async () => (await anySidebar().count()) === 1, "sidebar at 900");
   assert.equal(Math.round((await sidebar().boundingBox()).width), 232, "232px at 900");
   assert.equal(await currentLinks().count(), 1, "one aria-current at 900");
@@ -391,7 +391,7 @@ try {
     step = `strip at ${width}px`;
     state = await openScenario({ width });
     await page.goto(`${base}/`);
-    await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
     assert.equal(await anySidebar().count(), 0, `no sidebar at ${width}`);
     const nav = stripNav();
     await nav.waitFor();
@@ -431,7 +431,7 @@ try {
   step = "work true reads the snapshot for the Incidentes count";
   state = await openScenario({ width: 1440, work: true });
   await page.goto(`${base}/`);
-  await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
   await eventually(async () => state.capsGets > 0, "capabilities answered with work=true");
   await eventually(async () => state.snapshotGets > 0, "the Incidentes count asks for the snapshot with work=true");
   const incidentsCount = page.locator('aside[aria-label="Navegação principal"]:visible [data-testid="frame-count-incidents"]');

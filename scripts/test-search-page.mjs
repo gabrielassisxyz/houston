@@ -438,9 +438,9 @@ try {
   await new Promise((r) => setTimeout(r, 400));
   assert.equal(await page.getByRole("link", { name: "Busca", exact: true }).count(), 0, "no sidebar Busca link");
   await page.goto(`${base}/`);
-  await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
   await new Promise((r) => setTimeout(r, 400));
-  assert.equal(await page.getByRole("button", { name: /^Busca/ }).count(), 0, "no launcher Busca card");
+  assert.equal(await page.getByRole("link", { name: "Busca", exact: true }).count(), 0, "no frame Busca link on /");
   await page.goto(`${base}/p/demo`);
   await page.locator("aside nav").first().waitFor();
   const helpHidden = page.getByRole("dialog", { name: /keyboard shortcuts/i });
@@ -471,10 +471,11 @@ try {
   await page.getByRole("button", { name: "Recolher", exact: true }).waitFor();
   await page.getByRole("link", { name: "Busca", exact: true }).waitFor();
   await page.goto(`${base}/`);
-  await page.getByRole("heading", { name: "Projects", exact: true }).waitFor();
-  await page.getByRole("button", { name: /^Busca/ }).waitFor();
-  const cardText = await page.getByRole("button", { name: /^Busca/ }).innerText();
-  assert.match(cardText, /busca de notas/, "card second line");
+  await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
+  const homeBusca = page.getByRole("link", { name: "Busca", exact: true });
+  await homeBusca.waitFor();
+  await homeBusca.click();
+  await page.waitForURL((url) => url.pathname === "/search");
   await page.goto(`${base}/p/demo?view=settings`);
   await page.getByRole("heading", { name: "Settings", exact: true }).waitFor();
   await page.getByText("Search notes", { exact: true }).first().waitFor();
