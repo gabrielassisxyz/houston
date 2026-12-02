@@ -347,8 +347,12 @@ export function useWorkSnapshot(options: WorkSnapshotOptions = {}): WorkSnapshot
   const pollIntervalMs = options.pollIntervalMs ?? WORK_SNAPSHOT_POLL_MS;
   const queryClient = useQueryClient();
   const { caps, isPending: capsPending, isError: capsError } = useFrameCapabilities();
+  // TanStack keeps the last capabilities beside a failed refetch, so a failure
+  // that still has `work` to go on is not a reason to drop what the hook holds:
+  // only a pathId change or `work` turning false discards it.
+  const capsFailed = capsError && !caps.work;
 
-  const shouldFetch = !capsPending && !capsError && caps.work;
+  const shouldFetch = !capsPending && !capsFailed && caps.work;
 
   const query = useQuery({
     queryKey: WORK_SNAPSHOT_QUERY_KEY,
@@ -360,37 +364,37 @@ export function useWorkSnapshot(options: WorkSnapshotOptions = {}): WorkSnapshot
     refetchOnWindowFocus: shouldFetch ? "always" : false,
   });
 
-  // Turning `work` off or failing capabilities discards any held snapshot and
-  // cached incident details immediately so nothing stale leaks across states.
+  // Turning `work` off, or capabilities that failed with no answer to go on,
+  // discards any held snapshot and cached incident details immediately.
   React.useEffect(() => {
     if (capsPending) return;
-    if (!capsError && caps.work) return;
+    if (!capsFailed && caps.work) return;
     void queryClient.cancelQueries({ queryKey: WORK_SNAPSHOT_QUERY_KEY });
     queryClient.removeQueries({ queryKey: WORK_SNAPSHOT_QUERY_KEY });
     dropAllIncidentDetails(queryClient);
-  }, [capsPending, capsError, caps.work, queryClient]);
+  }, [capsPending, capsFailed, caps.work, queryClient]);
 
   // `useCapabilities` has `retry: false`, so when the capabilities read fails
   // the hook reports `unavailable` and asks the frame's query again on the
   // next 30-second tick without adding a second subscription.
   React.useEffect(() => {
-    if (capsPending || !capsError) return;
+    if (capsPending || !capsFailed) return;
     const id = window.setInterval(() => {
       if (queryClient.isFetching({ queryKey: ["capabilities"] }) === 0) {
         void queryClient.refetchQueries({ queryKey: ["capabilities"] });
       }
     }, pollIntervalMs);
     return () => window.clearInterval(id);
-  }, [capsPending, capsError, pollIntervalMs, queryClient]);
+  }, [capsPending, capsFailed, pollIntervalMs, queryClient]);
 
   const refetch = React.useCallback(async () => {
-    if (capsError) {
+    if (capsFailed) {
       await queryClient.refetchQueries({ queryKey: ["capabilities"] });
       return;
     }
     if (!shouldFetch) return;
     await query.refetch();
-  }, [capsError, query, queryClient, shouldFetch]);
+  }, [capsFailed, query, queryClient, shouldFetch]);
 
   if (capsPending) {
     return {
@@ -401,7 +405,7 @@ export function useWorkSnapshot(options: WorkSnapshotOptions = {}): WorkSnapshot
       refetch,
     };
   }
-  if (capsError) {
+  if (capsFailed) {
     return {
       state: "unavailable",
       data: null,

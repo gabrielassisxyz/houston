@@ -460,6 +460,59 @@ try {
   }
 
   // ------------------------------------------------------------------
+  // Case 2b: a capabilities refetch that fails after a good answer keeps what
+  // the hook holds; only a pathId change or `work` turning false discards it
+  // ------------------------------------------------------------------
+  {
+    let capsCalls = 0;
+    let capsFail = false;
+    const { context, page, pageErrors, readText } = await openHarness({
+      pollMs: 30000,
+      apiHandler: async (route) => {
+        const pathname = new URL(route.request().url()).pathname;
+        if (pathname === "/api/capabilities") {
+          capsCalls += 1;
+          if (capsFail) {
+            await route.fulfill({ status: 500, json: { error: "capabilities down" } });
+          } else {
+            await route.fulfill({ json: capabilitiesBody({ work: true }) });
+          }
+          return true;
+        }
+        if (pathname === "/api/work/snapshot") {
+          await route.fulfill({
+            headers: { ETag: '"rev-keep"' },
+            json: makeGoodSnapshot({
+              pathId: "path-keep",
+              revision: "rev-keep",
+              incidents: [makeIncidentRecord("k1", "INC00000001")],
+            }),
+          });
+          return true;
+        }
+        return false;
+      },
+    });
+    try {
+      await eventually(
+        async () => (await readText("state")) === "ready",
+        "case 2b: ready before the capabilities refetch",
+      );
+      const callsBefore = capsCalls;
+      capsFail = true;
+      await page.evaluate(() => window.__harness.refetchCapabilities());
+      assert.ok(capsCalls > callsBefore, "case 2b: the capabilities refetch was answered with a failure");
+      // Two animation frames let React commit the render the failed refetch scheduled.
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await readText("state"), "ready", "case 2b: a failed capabilities refetch keeps the held snapshot");
+      assert.equal(await readText("revision"), "rev-keep", "case 2b: the held revision survives a failed capabilities refetch");
+      assert.deepEqual(pageErrors, [], "case 2b: no uncaught page errors");
+    } finally {
+      await context.close();
+    }
+  }
+
+  // ------------------------------------------------------------------
   // Case 3: focus during an in-flight fetch (initial load and refetch),
   //         and first-read failure -> unavailable -> recovery
   // ------------------------------------------------------------------
