@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
+import { normalizeLegacySprintParams } from "@/lib/filters";
 
 export type UrlHistoryMode = "push" | "replace";
 export type UrlParamsUpdater = (params: URLSearchParams) => void;
@@ -32,7 +33,10 @@ export function useUrlState() {
 
   const updateUrl = React.useCallback(
     (update: UrlParamsUpdater, mode: UrlHistoryMode = "push") => {
-      updateLocation((url) => update(url.searchParams), mode);
+      updateLocation((url) => {
+        update(url.searchParams);
+        normalizeLegacySprintParams(url.searchParams);
+      }, mode);
     },
     [updateLocation],
   );
