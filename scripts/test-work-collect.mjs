@@ -3,7 +3,8 @@
 //
 // Pure half: lib/work-collect.ts loaded without a build, with a fake fetch. The
 // capability, the 404 while it is off, the self-target cases (the collector is
-// never called) and the request the collector receives.
+// never called), the request the collector receives, and the development
+// request log leaving /api/work/ out, read through Next's own predicate.
 //
 // Server half: under SCOTTY_TEST_URL, against a server started from a seeded
 // config file that holds a token, with a stub collector this script starts on a
@@ -18,11 +19,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 
+const require = createRequire(import.meta.url);
 const KEY = 'workDashboardToken';
 const TOKEN = 'synthetic-collect-token-0123456789';
 // Every stub answer carries this, so finding it in a hub answer means the body leaked.
@@ -136,7 +139,20 @@ const RUNNING = collectorStatus({ running: true, run_id: 8, started_at: '2026-12
     assert.ok(init.signal instanceof AbortSignal, 'the call carries a signal');
   }
 
-  console.log('PASS (unit): collect needs both settings; off answers 404; the self address is never called; the call carries the token');
+  // The development request log, through the predicate Next itself applies.
+  const nextConfig = {};
+  const stubs = { './package.json': { version: '0.0.0' }, 'node:child_process': { execSync: () => '' } };
+  vm.runInNewContext(transpile('next.config.ts'), { exports: nextConfig, require: (id) => stubs[id], process }, { filename: 'next.config.ts' });
+  const { ignoreLoggingIncomingRequests } = require('next/dist/server/dev/log-requests.js');
+  const logged = (url) => !ignoreLoggingIncomingRequests({ url }, nextConfig.default.logging);
+  for (const url of ['/api/work/collect', '/api/work/collect/status', '/api/work/snapshot', '/api/work/incidents/INC00000001', '/api/p/demo/beads']) {
+    assert.equal(logged(url), false, `${url} is left out of the development request log`);
+  }
+  for (const url of ['/api/config', '/api/capabilities', '/work', '/api/workers']) {
+    assert.equal(logged(url), true, `${url} is still logged`);
+  }
+
+  console.log('PASS (unit): collect needs both settings; off answers 404; the self address is never called; the call carries the token; /api/work/ is not logged');
 }
 
 // ── Server half ───────────────────────────────────────────────────────────

@@ -27,9 +27,10 @@ const nextConfig: NextConfig = {
   logging: {
     // The board refetches /beads every few seconds (poll + SSE), which floods the
     // dev console. Suppress those high-frequency poll/stream request logs only —
-    // every other request and all errors are still reported.
+    // every other request and all errors are still reported. The work pages poll
+    // the collection status every 2 seconds and the snapshot every 30.
     incomingRequests: {
-      ignore: [/\/api\/p\/[^/]+\/beads(\/stream)?(\?|$)/],
+      ignore: [/\/api\/p\/[^/]+\/beads(\/stream)?(\?|$)/, /\/api\/work\//],
     },
   },
 };
