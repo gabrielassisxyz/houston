@@ -468,7 +468,7 @@ try {
       body = answer;
       return { ...(await query.queryFn({})) };
     };
-    const off = { work: false, collect: false, humanActor: 'you', chain: false, notes: false, obsidianVault: null };
+    const off = { work: false, collect: false, humanActor: 'you', chain: false, notes: false, obsidianVault: null, workRenewCommand: null };
     assert.deepEqual(await read({}), off, 'an empty answer is everything off');
     assert.deepEqual(await read(null), off, 'a null answer is everything off');
     assert.deepEqual(await read({ notes: true, obsidianVault: VAULT }), { ...off, notes: true, obsidianVault: VAULT }, 'notes and the vault name are read');
@@ -731,7 +731,7 @@ console.log(`server half: ${HAS_TOKEN ? 'with' : 'without'} a seeded collection 
   };
   const configBefore = await call('GET', '/api/config');
   const actorBefore = configBefore.body.humanActor;
-  const off = { work: false, collect: false, humanActor: actorBefore, chain: false, notes: false, obsidianVault: null };
+  const off = { work: false, collect: false, humanActor: actorBefore, chain: false, notes: false, obsidianVault: null, workRenewCommand: null };
   try {
     await clearNotes();
 
