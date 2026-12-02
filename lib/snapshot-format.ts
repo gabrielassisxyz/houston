@@ -398,7 +398,11 @@ function readDailyLoadSource(sources: Record<string, unknown>, key: string): Dai
     return { ...base, days: [], dispatch: [], alarms: [] };
   }
   const rawSource = sources[key];
-  const parsed = envelopeSchema.safeParse(rawSource);
+  // The bead says daily_load's `records` is not used, so a missing `records` reads as
+  // an empty list for this source only; every other source keeps today's rule.
+  const rawForEnvelope =
+    isPlainObject(rawSource) && rawSource.records === undefined ? { ...rawSource, records: [] } : rawSource;
+  const parsed = envelopeSchema.safeParse(rawForEnvelope);
   if (!parsed.success) {
     const base = buildSource<never>(key, invalidEnvelope(key), [], 0);
     return { ...base, days: [], dispatch: [], alarms: [] };

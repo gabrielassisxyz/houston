@@ -101,7 +101,7 @@ export interface ComparisonSourceResult {
 export interface ComparisonBlock {
   snapshot_at: string;
   reference: "yesterday" | "previous" | null;
-  reference_at: string;
+  reference_at?: string;
   sources: Record<string, ComparisonSourceResult>;
 }
 
@@ -155,8 +155,9 @@ function parseDisplayPairs(raw: unknown): { pairs: DisplayPair[]; dropped: numbe
 /**
  * Parse the five keys beside a daily-load envelope. `records` is not used. Returns the parsed
  * data with `extraIncomplete` true when the summary is missing or names an unknown status or
- * an unreadable date, when a day is dropped, when a pair entry is dropped, when more than five
- * days are kept, or when `dispatch_expected` is missing or not a boolean.
+ * an unreadable date, when a day is dropped, when a pair entry is dropped, or when more than
+ * five days are kept. An absent `dispatch_expected` shows neither of its two sentences and is
+ * a valid state, so absent, `null` or non-boolean reads as absent and leaves completeness alone.
  */
 export function parseDailyLoad(rawSource: unknown): {
   data: DailyLoadData;
@@ -237,9 +238,7 @@ export function parseDailyLoad(rawSource: unknown): {
   data.alarms = alarms.pairs;
   if (alarms.dropped > 0) extraIncomplete = true;
 
-  if (typeof rawSource.dispatch_expected !== "boolean") {
-    extraIncomplete = true;
-  } else {
+  if (typeof rawSource.dispatch_expected === "boolean") {
     data.dispatch_expected = rawSource.dispatch_expected;
   }
 
@@ -373,10 +372,10 @@ export function parseObservabilityRecords(
 const SERIES_METRICS: readonly SeriesMetricName[] = ["log_errors", "latency_p95_ms", "requests", "errors_5xx"];
 
 /**
- * A metric is a list of at most 48 numbers or nulls. A negative value drops its metric;
- * a list that is not numbers-or-nulls, or longer than 48, drops its metric. Either makes
- * the source incomplete. Returns the kept metrics with `metricsDropped` true when any
- * metric was dropped.
+ * A metric is a list of at most 48 numbers or nulls. A negative value drops its metric
+ * and leaves the source complete; a list that is not numbers-or-nulls, or longer than
+ * 48, drops its metric and makes the source incomplete. Returns the kept metrics with
+ * `metricsDropped` true only when a metric was dropped for incompleteness.
  */
 export function parseSeriesMetrics(rawMetrics: unknown): {
   metrics: Partial<Record<SeriesMetricName, (number | null)[]>>;
@@ -394,19 +393,27 @@ export function parseSeriesMetrics(rawMetrics: unknown): {
     }
     const kept: (number | null)[] = [];
     let bad = false;
+    let negative = false;
     for (const bucket of raw) {
       if (bucket === null) {
         kept.push(null);
         continue;
       }
-      if (typeof bucket !== "number" || !Number.isFinite(bucket) || bucket < 0) {
+      if (typeof bucket !== "number" || !Number.isFinite(bucket)) {
         bad = true;
+        break;
+      }
+      if (bucket < 0) {
+        negative = true;
         break;
       }
       kept.push(bucket);
     }
     if (bad) {
       metricsDropped = true;
+      continue;
+    }
+    if (negative) {
       continue;
     }
     metrics[name] = kept;
@@ -430,7 +437,7 @@ export function parseSeriesExtras(rawSource: unknown): {
 /**
  * Parse the records of the series source. A service repeated keeps its first record;
  * a metric that is not a list of numbers-or-nulls is dropped. Either makes the source
- * incomplete. A negative value drops its metric.
+ * incomplete. A negative value drops its metric and leaves the source complete.
  */
 export function parseSeriesRecords(rawRecords: unknown): {
   records: SeriesRecord[];
@@ -474,7 +481,11 @@ const COMPARISON_CHANGED: readonly string[] = ["state", "priority", "group", "as
  * as the file's `generated_at`, compared as instants so two offsets of one moment agree;
  * otherwise the whole block is ignored. An entry whose key is not in its source's records
  * is ignored. A source missing from `sources`, or with `available: false`, has no comparison.
- * Malformed entries are ignored; malformed blocks are ignored whole.
+ * Malformed entries are ignored; malformed blocks are ignored whole. `reference: null`
+ * is a valid first collection with nothing to compare against, so an absent or `null`
+ * `reference_at` is fine there; otherwise `reference_at` must be an instant.
+ * Optional entry fields follow the compatibility rule: a wrong value reads as absent
+ * with the record kept.
  */
 export function parseComparison(
   raw: unknown,
@@ -488,7 +499,19 @@ export function parseComparison(
   const reference = raw.reference;
   if (reference !== "yesterday" && reference !== "previous" && reference !== null) return undefined;
   const referenceAt = raw.reference_at;
-  if (typeof referenceAt !== "string" || !isIsoDateTime(referenceAt)) return undefined;
+  let keptReferenceAt: string | undefined;
+  if (reference === null) {
+    if (referenceAt === undefined || referenceAt === null) {
+      keptReferenceAt = undefined;
+    } else if (typeof referenceAt === "string" && isIsoDateTime(referenceAt)) {
+      keptReferenceAt = referenceAt;
+    } else {
+      return undefined;
+    }
+  } else {
+    if (typeof referenceAt !== "string" || !isIsoDateTime(referenceAt)) return undefined;
+    keptReferenceAt = referenceAt;
+  }
   if (!isPlainObject(raw.sources)) return undefined;
 
   const sources: Record<string, ComparisonSourceResult> = {};
@@ -503,19 +526,16 @@ export function parseComparison(
       if (!validKeys.has(key)) continue;
       if (!isPlainObject(entry)) continue;
       if (typeof entry.kind !== "string" || !COMPARISON_KINDS.includes(entry.kind)) continue;
-      if (!Array.isArray(entry.changed)) continue;
       const changed: ComparisonChanged[] = [];
-      let changedBad = false;
-      for (const item of entry.changed) {
-        if (typeof item !== "string" || !COMPARISON_CHANGED.includes(item)) {
-          changedBad = true;
-          break;
+      if (Array.isArray(entry.changed)) {
+        for (const item of entry.changed) {
+          if (typeof item === "string" && COMPARISON_CHANGED.includes(item)) {
+            changed.push(item as ComparisonChanged);
+          }
         }
-        changed.push(item as ComparisonChanged);
       }
-      if (changedBad) continue;
-      if (typeof entry.chronic !== "boolean") continue;
-      records[key] = { kind: entry.kind as ComparisonKind, changed, chronic: entry.chronic };
+      const chronic = typeof entry.chronic === "boolean" ? entry.chronic : false;
+      records[key] = { kind: entry.kind as ComparisonKind, changed, chronic };
     }
     const left: ComparisonLeft[] = [];
     if (Array.isArray(rawSource.left)) {
@@ -526,5 +546,10 @@ export function parseComparison(
     }
     sources[name] = { available: true, records, left };
   }
-  return { snapshot_at: snapshotAt, reference, reference_at: referenceAt, sources };
+  return {
+    snapshot_at: snapshotAt,
+    reference,
+    ...(keptReferenceAt === undefined ? {} : { reference_at: keptReferenceAt }),
+    sources,
+  };
 }

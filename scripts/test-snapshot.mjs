@@ -1039,6 +1039,76 @@ function pureCases() {
       doc.comparison.reference = 'tomorrow';
     });
     assert.equal(badReference.comparison, undefined, 'comparison with a reference outside yesterday/previous/null is ignored');
+    const nullAbsent = readWithComparison((doc) => {
+      doc.comparison.reference = null;
+      delete doc.comparison.reference_at;
+    });
+    assert.ok(nullAbsent.comparison, 'comparison with reference null and absent reference_at is kept');
+    assert.equal(nullAbsent.comparison.reference, null, 'reference null is kept');
+    assert.ok(!('reference_at' in nullAbsent.comparison), 'absent reference_at with reference null reads as absent');
+    const nullNull = readWithComparison((doc) => {
+      doc.comparison.reference = null;
+      doc.comparison.reference_at = null;
+    });
+    assert.ok(nullNull.comparison, 'comparison with reference null and null reference_at is kept');
+    assert.equal(nullNull.comparison.reference, null, 'reference null with null reference_at keeps the reference');
+    assert.ok(!('reference_at' in nullNull.comparison), 'null reference_at with reference null reads as absent');
+    const missingAt = readWithComparison((doc) => {
+      delete doc.comparison.reference_at;
+    });
+    assert.equal(missingAt.comparison, undefined, 'comparison with reference yesterday and absent reference_at is ignored');
+    const badChangedItem = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records['00000000000000000000000000000102'].changed = ['state', 'bogus', 'priority'];
+    });
+    assert.deepEqual(
+      badChangedItem.comparison.sources.incidents.records['00000000000000000000000000000102'].changed,
+      ['state', 'priority'],
+      'comparison changed outside its four values is left out of the list',
+    );
+    assert.equal(
+      badChangedItem.comparison.sources.incidents.records['00000000000000000000000000000102'].kind,
+      'changed',
+      'comparison entry with one bad changed item keeps its kind',
+    );
+    const missingChanged = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records['00000000000000000000000000000101'] = { kind: 'new', chronic: true };
+    });
+    assert.deepEqual(
+      missingChanged.comparison.sources.incidents.records['00000000000000000000000000000101'].changed,
+      [],
+      'comparison missing changed reads as an empty list',
+    );
+    const malformedChanged = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records['00000000000000000000000000000101'] = { kind: 'new', changed: 'state', chronic: true };
+    });
+    assert.deepEqual(
+      malformedChanged.comparison.sources.incidents.records['00000000000000000000000000000101'].changed,
+      [],
+      'comparison malformed changed reads as an empty list',
+    );
+    const missingChronic = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records['00000000000000000000000000000101'] = { kind: 'new', changed: [] };
+    });
+    assert.equal(
+      missingChronic.comparison.sources.incidents.records['00000000000000000000000000000101'].chronic,
+      false,
+      'comparison missing chronic reads as false',
+    );
+    const badChronic = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records['00000000000000000000000000000101'] = { kind: 'new', changed: [], chronic: 'yes' };
+    });
+    assert.equal(
+      badChronic.comparison.sources.incidents.records['00000000000000000000000000000101'].chronic,
+      false,
+      'comparison non-boolean chronic reads as false',
+    );
+    const unknownKind = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records['00000000000000000000000000000101'] = { kind: 'renamed', changed: [], chronic: false };
+    });
+    assert.ok(
+      !('00000000000000000000000000000101' in unknownKind.comparison.sources.incidents.records),
+      'comparison unknown kind still drops the entry',
+    );
   }
 
   // Series: repeated service, bad metric, negative value, more than one day.
@@ -1066,7 +1136,7 @@ function pureCases() {
       series.records[0].metrics.requests = [5, -1, 3];
     });
     assert.equal(negative.records[0].metrics.requests, undefined, 'series negative value drops its metric');
-    assert.equal(negative.effectiveComplete, false, 'series negative value makes the source incomplete');
+    assert.equal(negative.effectiveComplete, true, 'series negative value keeps the source complete');
     const tooLong = readSeries((series) => {
       series.interval_minutes = 60;
       series.records[0].metrics.log_errors = Array.from({ length: 25 }, () => 1);
@@ -1169,10 +1239,28 @@ function pureCases() {
     });
     assert.equal(tooMany.days.length, 5, 'daily_load keeps up to five days');
     assert.equal(tooMany.effectiveComplete, false, 'daily_load with more than five days is incomplete');
+    const noRecords = readDaily((daily) => {
+      delete daily.records;
+    });
+    assert.equal(noRecords.summary.day_status, 'ok', 'daily_load without records keeps its summary');
+    assert.equal(noRecords.days.length, 2, 'daily_load without records keeps its days');
+    assert.equal(noRecords.effectiveStatus, 'ok', 'daily_load without records stays ok');
+    assert.equal(noRecords.effectiveComplete, true, 'daily_load without records stays complete');
     const noDispatchExpected = readDaily((daily) => {
       delete daily.dispatch_expected;
     });
-    assert.equal(noDispatchExpected.effectiveComplete, false, 'daily_load without dispatch_expected is incomplete');
+    assert.equal(noDispatchExpected.effectiveComplete, true, 'daily_load without dispatch_expected stays complete');
+    assert.ok(!('dispatch_expected' in noDispatchExpected), 'daily_load absent dispatch_expected reads as absent');
+    const nullDispatchExpected = readDaily((daily) => {
+      daily.dispatch_expected = null;
+    });
+    assert.equal(nullDispatchExpected.effectiveComplete, true, 'daily_load null dispatch_expected stays complete');
+    assert.ok(!('dispatch_expected' in nullDispatchExpected), 'daily_load null dispatch_expected reads as absent');
+    const badDispatchExpected = readDaily((daily) => {
+      daily.dispatch_expected = 'yes';
+    });
+    assert.equal(badDispatchExpected.effectiveComplete, true, 'daily_load non-boolean dispatch_expected stays complete');
+    assert.ok(!('dispatch_expected' in badDispatchExpected), 'daily_load non-boolean dispatch_expected reads as absent');
   }
 
   // The reader's schemas and the presence check name the same fields.
