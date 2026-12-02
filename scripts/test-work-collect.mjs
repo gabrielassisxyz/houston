@@ -209,7 +209,14 @@ async function hub(call, { cookie, body } = {}) {
   const res = await fetch(`${base}${route}`, { method, headers, body });
   const text = await res.text();
   answers.push(`${method} ${route}: ${text}`);
-  return { status: res.status, cache: res.headers.get('cache-control') ?? '', text, body: JSON.parse(text) };
+  // A body that is not JSON is kept as undefined, so the status assertion names the failure.
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    parsed = undefined;
+  }
+  return { status: res.status, cache: res.headers.get('cache-control') ?? '', text, body: parsed };
 }
 const config = async (patch) => {
   const res = await fetch(`${base}/api/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) });
