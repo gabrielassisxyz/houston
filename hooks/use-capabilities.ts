@@ -5,7 +5,7 @@ import { api } from "@/lib/api-client";
 export interface Capabilities {
   work: boolean;
   /** Absent reads as off: the frame's provider builds its own value field by field. */
-  collect?: boolean;
+  collect: boolean;
   humanActor: string;
   chain: boolean;
   notes: boolean;
