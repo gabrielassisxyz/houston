@@ -1,6 +1,7 @@
 // Isolated fixtures only: this test never reads or mutates a real project database.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import vm from 'node:vm';
@@ -44,17 +45,31 @@ try {
  const context=await browser.newContext({viewport:{width:1700,height:1200}});
  page=await context.newPage();page.setDefaultTimeout(10000);
  page.on('pageerror',e=>errors.push(e.message));
- await page.route('**/api/p/demo/**',async route=>{
-  const req=route.request(),path=new URL(req.url()).pathname;
-  if(path.endsWith('/beads/stream'))return route.abort();
-  if(path.endsWith('/deps')&&req.method()==='POST'){
-   const id=path.split('/').at(-2),body=req.postDataJSON();writes.push({id,...body});
-   const b=beads.find(b=>b.id===id);b.dependencies.push(dep(body.depends_on_id,body.type));
-   return route.fulfill({json:b});
-  }
-  if(path.endsWith('/beads'))return route.fulfill({json:{beads,meta:{kind:'demo',humanActor:'reviewer',humanAllowlist:['reviewer'],pollIntervalMs:300000}}});
-  return route.fulfill({json:beads.find(b=>path.endsWith(`/beads/${b.id}`))??{}});
- });
+  await page.route('**/api/**', (route) => failUnknown(route));
+  await page.route('**/api/projects', (route) => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo', path: null, hasBeads: true }] } }));
+  await page.route('**/api/p/demo/**',async route=>{
+   const req=route.request(),path=new URL(req.url()).pathname;
+   if(path.endsWith('/beads/stream'))return route.abort();
+   if(path.endsWith('/deps')&&req.method()==='POST'){
+    const id=path.split('/').at(-2),body=req.postDataJSON();writes.push({id,...body});
+    const b=beads.find(b=>b.id===id);b.dependencies.push(dep(body.depends_on_id,body.type));
+    return route.fulfill({json:b});
+   }
+   if(path.endsWith('/beads'))return route.fulfill({json:{beads,meta:{kind:'demo',humanActor:'reviewer',humanAllowlist:['reviewer'],pollIntervalMs:300000}}});
+   const found=beads.find(b=>path.endsWith(`/beads/${b.id}`));
+   if(!found){
+    if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    writes.push(`${req.method()} ${path}: ${unexpectedError(req.method(), path)}`);
+    return failUnknown(route);
+   }
+   return route.fulfill({json:found});
+  });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: false }) }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
  const node=id=>page.locator(`.react-flow__node[data-id="${id}"]`);
  const ids=()=>page.locator('.react-flow__node').evaluateAll(ns=>ns.map(n=>n.dataset.id).sort());
  const scope=()=>page.getByLabel('Graph scope',{exact:true});

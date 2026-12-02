@@ -1,6 +1,7 @@
 // Isolated demo server only; all project data and dependency writes are intercepted.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated app server");
@@ -34,6 +35,9 @@ try {
   const errors = [];
   const deletes = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/api/**", (route) => failUnknown(route));
+  await page.route("**/api/viewer-mode", (route) => route.continue());
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects: [{ id: "demo", name: "Demo", path: null, hasBeads: true }] } }));
   await page.route("**/api/p/demo/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -45,8 +49,19 @@ try {
       deletes.push({ path, body: request.postDataJSON() });
       return route.fulfill({ json: beads.find((b) => path.endsWith(`/beads/${b.id}/deps`)) ?? {} });
     }
-    return route.fulfill({ json: beads.find((b) => path.endsWith(`/beads/${b.id}`)) ?? {} });
+    const found = beads.find((b) => path.endsWith(`/beads/${b.id}`));
+    if (!found) {
+      if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+      if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+      deletes.push(`${request.method()} ${path}: ${unexpectedError(request.method(), path)}`);
+      return failUnknown(route);
+    }
+    return route.fulfill({ json: found });
   });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
 
   await page.goto(`${base}/p/demo`);
   await page.getByText("Center", { exact: true }).first().click();

@@ -5,6 +5,7 @@
 // request so the test can say what the page asked for.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -57,31 +58,31 @@ async function openScenario(url, { width = 1500, readOnly = false, storedWidth, 
       if (configured) return route.fulfill({ json: { configured: true, reachable: false } });
       return route.fulfill({ status: 500, json: { error: `unexpected ${request.method()} ${path}` } });
     }
-    if (request.method() !== "GET") return route.fulfill({ status: 500, json: { error: `unexpected ${request.method()} ${path}` } });
+    if (request.method() !== "GET") return failUnknown(route);
     if (path === "/api/capabilities") {
       state.capsAnswers += 1;
       return route.fulfill({
-        json: {
-          workDashboardUrl: configured ? workUrl : null,
-          chain: false,
-          notes: configured,
-          obsidianVault: null,
-        },
+        json: capabilitiesBody({ workDashboardUrl: configured ? workUrl : null, chain: false, notes: configured }),
       });
     }
     if (path === "/api/viewer-mode") {
       state.viewerAnswers += 1;
-      return route.fulfill({ json: { readOnly } });
+      return route.fulfill({ json: viewerModeBody({ readOnly }) });
     }
     if (path === "/api/projects") {
       return route.fulfill({ json: { projects: PROJECTS.map((p) => ({ id: p.id, name: p.name, path: null, hasBeads: true })) } });
     }
     if (path === "/api/all/beads") {
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads: PROJECTS.flatMap((p) => BEADS[p.id].map((b) => merged(p, b))),
-          meta: { kind: "all", readOnly, ...META, projects: PROJECTS.map((p) => ({ ...p, count: BEADS[p.id].length })), failed: [] },
-        },
+          projects: PROJECTS.map((p) => ({ ...p, count: BEADS[p.id].length })),
+          failed: [],
+          readOnly,
+          humanActor: META.humanActor,
+          humanAllowlist: META.humanAllowlist,
+          pollIntervalMs: META.pollIntervalMs,
+        }),
       });
     }
     if (path.endsWith("/beads/stream")) return route.abort();
@@ -89,7 +90,13 @@ async function openScenario(url, { width = 1500, readOnly = false, storedWidth, 
     if (ownList) return route.fulfill({ json: { beads: structuredClone(BEADS[ownList[1]] ?? []), meta: { kind: "br", ...META } } });
     if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
     if (path.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
-    return route.fulfill({ json: {} });
+    if (path === "/api/work/snapshot") {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === "/api/sprints") {
+      return route.fulfill({ json: sprintsBody() });
+    }
+    return failUnknown(route);
   });
   await page.goto(`${base}${url}`);
   return { context, state };

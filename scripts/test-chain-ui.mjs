@@ -1,6 +1,7 @@
 // Browser test for the Relacionadas chain section: drawer and epic view with fixtures.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated server started from the current build');
@@ -265,7 +266,7 @@ async function open(url, { beads = projectBeads, chainEnabled = true, notesEnabl
     const method = request.method();
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/beads/stream')) return route.abort();
-    if (path === '/api/viewer-mode' && method === 'GET') return route.fulfill({ json: { readOnly: false } });
+    if (path === '/api/viewer-mode' && method === 'GET') return route.fulfill({ json: viewerModeBody({ readOnly: false }) });
     if (method !== 'GET') {
       const body = request.postDataJSON();
       state.writes.push({ method, path, body });
@@ -290,8 +291,8 @@ async function open(url, { beads = projectBeads, chainEnabled = true, notesEnabl
       if (path.startsWith('/api/p/alpha/beads/')) {
         return route.fulfill({ json: {} });
       }
-      unrouted.push(`${method} ${path}`);
-      return route.fulfill({ status: 404, json: { error: 'no fixture' } });
+      unrouted.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+      return failUnknown(route);
     }
     if (path === '/api/projects') {
       return route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo', path: null, hasBeads: true }, { id: 'alpha', name: 'Alpha App', path: null, hasBeads: true }] } });
@@ -302,17 +303,22 @@ async function open(url, { beads = projectBeads, chainEnabled = true, notesEnabl
     if (path === '/api/all/beads') {
       const mergedBeads = state.beads.map(merged);
       return route.fulfill({
-        json: {
+        json: allBeadsBody({
           beads: mergedBeads,
-          meta: {
-            kind: 'all', readOnly: false, humanActor: 'reviewer', humanAllowlist: ['reviewer'], pollIntervalMs: 300_000,
-            projects: [{ ...alpha, kind: 'br', count: mergedBeads.length }], failed: [],
-          },
-        },
+          projects: [{ ...alpha, kind: 'br', count: mergedBeads.length }],
+          failed: [],
+          readOnly: false,
+        }),
       });
     }
     if (path === '/api/capabilities') {
-      return route.fulfill({ json: { workDashboardUrl: null, chain: state.chainEnabled, notes: state.notesEnabled, obsidianVault: state.obsidianVault } });
+      return route.fulfill({ json: capabilitiesBody({ chain: state.chainEnabled, notes: state.notesEnabled, obsidianVault: state.obsidianVault }) });
+    }
+    if (path === '/api/work/snapshot') {
+      return route.fulfill({ json: snapshotBody() });
+    }
+    if (path === '/api/sprints') {
+      return route.fulfill({ json: sprintsBody() });
     }
     if (path.endsWith('/order')) return route.fulfill({ json: { orders: {} } });
     if (path === '/api/p/demo/activity') return route.fulfill({ json: { items: [] } });
@@ -335,8 +341,8 @@ async function open(url, { beads = projectBeads, chainEnabled = true, notesEnabl
     if (path.startsWith('/api/p/alpha/beads/')) {
       return route.fulfill({ json: {} });
     }
-    unrouted.push(`${method} ${path}`);
-    return route.fulfill({ status: 404, json: { error: 'no fixture' } });
+    unrouted.push(`${method} ${path}: ${unexpectedError(method, path)}`);
+    return failUnknown(route);
   });
   await page.goto(`${base}${url}`);
 }

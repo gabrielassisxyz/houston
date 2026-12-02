@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 const nodeRequire = createRequire(import.meta.url);
 import ts from 'typescript';
 import { chromium } from 'playwright';
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 const cache = new Map();
 function load(relative) {
   const url = new URL(relative, import.meta.url);
@@ -33,12 +34,24 @@ try {
   const context = await browser.newContext({viewport:{width:1600,height:1100}});
   page = await context.newPage(); page.setDefaultTimeout(10000);
   const errors=[]; page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/api/**', (route) => failUnknown(route));
+  await page.route('**/api/projects', (route) => route.fulfill({ json: { projects: [{ id: 'demo', name: 'Demo', path: null, hasBeads: true }] } }));
   await page.route('**/api/p/demo/**',route=>{
     const path=new URL(route.request().url()).pathname;
     assert.equal(route.request().method(),'GET','navigation must not mutate project data');
     if(path.endsWith('/beads/stream')) return route.abort();
-    return route.fulfill({json:path.endsWith('/beads')?{beads,meta:{kind:'demo',humanActor:'reviewer',humanAllowlist:['reviewer'],pollIntervalMs:300000}}:{}});
+    if(path.endsWith('/beads')) return route.fulfill({json:{beads,meta:{kind:'demo',humanActor:'reviewer',humanAllowlist:['reviewer'],pollIntervalMs:300000}}});
+    const found=beads.find(b=>path.endsWith(`/beads/${b.id}`));
+    if (found) return route.fulfill({json:found});
+    if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    return failUnknown(route);
   });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody({ readOnly: false }) }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
   const heading=name=>page.getByRole('heading',{name,exact:true}).waitFor();
   const nav=async name=>{await page.getByRole('button',{name,exact:true}).click();await heading(name);};
   const search=()=>page.locator('input[data-search]');

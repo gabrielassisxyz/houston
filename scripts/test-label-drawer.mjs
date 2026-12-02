@@ -3,6 +3,7 @@
 // request is recorded. Run through scripts/with-server.sh; no tracker is touched.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { capabilitiesBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated demo server");
@@ -31,6 +32,9 @@ try {
   let labelsRefusal = null;
   let writes = [];
 
+  await page.route("**/api/**", (route) => failUnknown(route));
+  await page.route("**/api/viewer-mode", (route) => route.continue());
+  await page.route("**/api/projects", (route) => route.fulfill({ json: { projects: [{ id: "demo", name: "Demo", path: null, hasBeads: true }] } }));
   await page.route("**/api/p/demo/**", async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -44,15 +48,29 @@ try {
           },
         });
       }
-      return route.fulfill({ json: beads.find((entry) => path.endsWith(`/beads/${entry.id}`)) ?? {} });
+      const found = beads.find((entry) => path.endsWith(`/beads/${entry.id}`));
+      if (found) return route.fulfill({ json: found });
+      if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+    return failUnknown(route);
     }
     const body = request.postData() ? JSON.parse(request.postData()) : null;
     writes.push({ path: path.replace("/api/p/demo", ""), method: request.method(), body });
     if (path.endsWith("/labels") && labelsRefusal) {
       return route.fulfill({ status: 400, json: labelsRefusal });
     }
+    if (!path.endsWith("/labels") && request.method() !== "PATCH") {
+      if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
+      writes.push(`${request.method()} ${path}: ${unexpectedError(request.method(), path)}`);
+    return failUnknown(route);
+    }
     return route.fulfill({ json: beads[0] });
   });
+  await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/all/beads", (route) => route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
 
   async function openDrawer(nextKind, labels, { readOnly = false } = {}) {
     kind = nextKind;

@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { obsidianLink } from "../lib/obsidian-link.ts";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody } from "./lib/api-responders.mjs";
 
 // The vault name is encoded as strictly as the path: a name holding `&` or `#`
 // would otherwise end the vault parameter early. The browser fixtures name a
@@ -58,10 +59,6 @@ function decodeObsidian(href) {
   return { vault: decodeURIComponent(params.vault), file: decodeURIComponent(params.file) };
 }
 
-function capsBody(notes, vault = null) {
-  return { workDashboardUrl: null, chain: false, notes, obsidianVault: vault };
-}
-
 async function newContext() {
   if (context) {
     try {
@@ -76,10 +73,10 @@ async function newContext() {
 
 async function installBase({ notes = true, vault = null } = {}) {
   await context.route("**/api/capabilities", (route) =>
-    route.fulfill({ json: capsBody(notes, vault) }),
+    route.fulfill({ json: capabilitiesBody({ notes, obsidianVault: vault }) }),
   );
   await context.route("**/api/viewer-mode", (route) =>
-    route.fulfill({ json: { readOnly: false } }),
+    route.fulfill({ json: viewerModeBody({ readOnly: false }) }),
   );
   await context.route("**/api/projects", (route) =>
     route.fulfill({
@@ -102,13 +99,7 @@ async function installBase({ notes = true, vault = null } = {}) {
   await context.route("**/api/p/*/beads/stream", (route) => route.abort());
   await context.route("**/api/all/beads", (route) =>
     route.fulfill({
-      json: {
-        beads: [],
-        meta: {
-          kind: "all", readOnly: true, humanActor: "reviewer", humanAllowlist: [],
-          pollIntervalMs: 300_000, projects: [], failed: [],
-        },
-      },
+      json: allBeadsBody({ beads: [], projects: [], failed: [], readOnly: true, humanAllowlist: [] }),
     }),
   );
   await context.route("**/api/all/beads/stream", (route) =>
@@ -117,6 +108,12 @@ async function installBase({ notes = true, vault = null } = {}) {
       headers: { "content-type": "text/event-stream", "cache-control": "no-cache" },
       body: "retry: 600000\n: connected\n\n",
     }),
+  );
+  await context.route("**/api/work/snapshot", (route) =>
+    route.fulfill({ json: snapshotBody() }),
+  );
+  await context.route("**/api/sprints", (route) =>
+    route.fulfill({ json: sprintsBody() }),
   );
 }
 

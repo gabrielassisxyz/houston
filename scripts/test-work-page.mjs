@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { chromium } from "playwright";
+import { viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");
@@ -406,9 +407,10 @@ try {
   synthetic = trackSynthetic(await startSynthetic());
   put = await putConfig({ workDashboardUrl: dashboardUrl(synthetic) });
   assert.equal(put.status, 200);
-  await page.route("**/api/work/probe", (route) =>
-    route.fulfill({ status: 500, json: { error: "boom" } }),
-  );
+  await page.route("**/api/work/probe", (route) => {
+    const request = route.request();
+    return route.fulfill({ status: 500, json: { error: unexpectedError(request.method(), new URL(request.url()).pathname) } });
+  });
   await page.reload();
   await eventually(async () => (await status().innerText()).includes(UNREACHABLE_PART), "unreachable on probe 500");
   assert.equal(await page.locator('iframe[title="Painel do trabalho"]').count(), 0, "no frame on probe 500");
@@ -430,9 +432,10 @@ try {
   await page.reload();
   await frame().locator("text=synthetic dashboard").waitFor();
   const probesBeforeBg = probePosts;
-  await page.route("**/api/capabilities", (route) =>
-    route.fulfill({ status: 500, json: { error: "boom" } }),
-  );
+  await page.route("**/api/capabilities", (route) => {
+    const request = route.request();
+    return route.fulfill({ status: 500, json: { error: unexpectedError(request.method(), new URL(request.url()).pathname) } });
+  });
   // Wait past the two-second stale time, then refetch via visibilitychange.
   await new Promise((r) => setTimeout(r, 2200));
   await page.evaluate(() => {
@@ -459,7 +462,8 @@ try {
   await page.route("**/api/capabilities", async (route) => {
     if (failCaps) {
       try {
-        await route.fulfill({ status: 500, json: { error: "boom" } });
+        const request = route.request();
+        await route.fulfill({ status: 500, json: { error: unexpectedError(request.method(), new URL(request.url()).pathname) } });
       } catch {}
       return;
     }
@@ -564,6 +568,12 @@ try {
     { id: "beta", name: "Beta Tools", path: "/fixture/beta", hasBeads: true },
   ];
   await page.route("**/api/projects", (route) => route.fulfill({ json: { projects: launcherProjects } }));
+  await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
+  await page.route("**/api/sprints", (route) => route.fulfill({ json: sprintsBody() }));
+  await page.route("**/api/all/beads", (route) =>
+    route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [] }) }),
+  );
+  await page.route("**/api/viewer-mode", (route) => route.fulfill({ json: viewerModeBody() }));
   await page.goto(`${base}/`);
   const trabalhoCard = page.getByRole("button", { name: /^Trabalho/ });
   await trabalhoCard.waitFor();
