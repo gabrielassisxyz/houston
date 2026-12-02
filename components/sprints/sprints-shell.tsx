@@ -14,6 +14,7 @@ import {
 import { useAllBeads, useAllBeadsStream } from "@/hooks/use-all-beads";
 import { useDeleteSprint, useSprints } from "@/hooks/use-sprints";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
+import { useHydrated } from "@/components/shell/frame-capabilities";
 import { toastError } from "@/components/error-toast";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SprintForm } from "@/components/sprints/sprint-form";
@@ -271,9 +272,11 @@ function OrphanSection({ orphans }: { orphans: Orphans }) {
 }
 
 export function SprintsShell() {
+  const hydrated = useHydrated();
   const viewer = useViewerMode();
-  // Until the mode is known the page behaves as read-only, as the project page does.
-  const readOnly = viewer.data?.readOnly ?? true;
+  // Until hydration finishes and the mode is known the page behaves as read-only,
+  // matching SSR even when the frame's banner already populated the cache.
+  const readOnly = hydrated ? (viewer.data?.readOnly ?? true) : true;
   const sprintsQuery = useSprints();
   const beadsQuery = useAllBeads();
   useAllBeadsStream();

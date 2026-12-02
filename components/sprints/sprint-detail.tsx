@@ -8,6 +8,7 @@ import { useCloseSprint, useSprints, useStartSprint } from "@/hooks/use-sprints"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { toastError } from "@/components/error-toast";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
+import { useHydrated } from "@/components/shell/frame-capabilities";
 import { moveInEdit, moveOutEdit, sizeEdit, useSprintLabels } from "@/hooks/use-sprint-labels";
 import { CapacityBar } from "@/components/sprints/capacity-bar";
 import { SprintBeadRow } from "@/components/sprints/sprint-bead-row";
@@ -282,9 +283,11 @@ function SprintBody({ sprint, beads, projects, failed, canEdit, readOnly }: {
 }
 
 export function SprintDetail({ sprintId }: { sprintId: string }) {
+  const hydrated = useHydrated();
   const viewer = useViewerMode();
-  // Until the mode is known the page behaves as read-only, as the project page does.
-  const readOnly = viewer.data?.readOnly ?? true;
+  // Until hydration finishes and the mode is known the page behaves as read-only,
+  // matching SSR even when the frame's banner already populated the cache.
+  const readOnly = hydrated ? (viewer.data?.readOnly ?? true) : true;
   const sprintsQuery = useSprints();
   const beadsQuery = useAllBeads();
   useAllBeadsStream();

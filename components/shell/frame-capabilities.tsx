@@ -30,6 +30,34 @@ export function FrameCapabilitiesProvider({
   );
 }
 
+const INITIAL_CAPS: Capabilities = {
+  work: false,
+  humanActor: "you",
+  chain: false,
+  notes: false,
+  obsidianVault: null,
+};
+
+const INITIAL_VALUE: FrameCapabilitiesValue = {
+  caps: INITIAL_CAPS,
+  isPending: true,
+  isError: false,
+};
+
+function subscribeNever() {
+  return () => {};
+}
+
+/**
+ * False during SSR and the initial client hydration pass, true immediately
+ * afterwards. Components inside a `<Suspense>` boundary read this before
+ * using QueryClient data that `AppFrame` (above the boundary) may have already
+ * fetched before the boundary hydrated.
+ */
+export function useHydrated(): boolean {
+  return React.useSyncExternalStore(subscribeNever, () => true, () => false);
+}
+
 /**
  * Read the frame's capabilities. Must be used under `AppFrame`; throws
  * outside it so a missing provider fails by name instead of silently
@@ -38,5 +66,6 @@ export function FrameCapabilitiesProvider({
 export function useFrameCapabilities(): FrameCapabilitiesValue {
   const ctx = React.useContext(FrameCapabilitiesContext);
   if (!ctx) throw new Error("useFrameCapabilities must be used within AppFrame");
-  return ctx;
+  const hydrated = useHydrated();
+  return hydrated ? ctx : INITIAL_VALUE;
 }
