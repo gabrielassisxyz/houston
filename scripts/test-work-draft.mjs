@@ -390,18 +390,22 @@ const draft = loadPureModule("work-draft");
   }
 }
 
-// 7. Fixed example: fills 7 sections, 2 criteria, 1 scenario; refuses over existing criteria/scenarios.
+// 7. Fixed example: fills 6 sections (Plano de testes left empty, as the design does), 2 criteria, 1 scenario; refuses over existing criteria/scenarios.
 {
   const res = draft.applyStoryExample(draft.createInitialStoryDraft());
   assert.equal(res.applied, true, "example applies on empty story");
   assert.equal(res.message, "", "successful example has no refusal message");
   for (const s of draft.STORY_SECTIONS) {
+    if (s.key === "testes") {
+      assert.equal(res.story.sections.testes, "", "example leaves Plano de testes empty");
+      continue;
+    }
     assert.ok(
       res.story.sections[s.key].trim().length > 0,
       `example fills section ${s.label}`,
     );
   }
-  assert.equal(draft.refinementQuestions(res.story).length, 0, "example leaves no empty sections");
+  assert.equal(draft.refinementQuestions(res.story).length, 1, "example leaves one empty section to refine");
   assert.equal(res.story.criteria.length, 2, "example adds two criteria");
   assert.equal(res.story.scenarios.length, 1, "example adds one scenario");
   assert.equal(res.story.criteria[0].id, "CA-01", "first example criterion is CA-01");
@@ -410,6 +414,10 @@ const draft = loadPureModule("work-draft");
   assert.equal(res.story.scenarios[0].criterionId, "CA-01", "example scenario covers CA-01");
 
   const exCheck = draft.evaluateStoryPreCheck(res.story);
+  assert.equal(exCheck.issues.length, 3, "example's pre-check shows exactly three lines");
+  assert.equal(exCheck.issues[0], "Seções vazias: Plano de testes.", "example's pre-check names the empty section first");
+  assert.ok(exCheck.issues[1].startsWith("CA-02 é vago:"), "then the vague criterion");
+  assert.equal(exCheck.issues[2], "CA-02 não tem cenário de teste.", "then the criterion with no scenario");
   assert.ok(
     exCheck.issues.some((line) => line.startsWith("CA-02 é vago:")),
     "example's second criterion is intentionally vague so pre-check has something to show",

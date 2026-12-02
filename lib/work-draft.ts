@@ -152,7 +152,9 @@ export const STORY_EXAMPLE_SECTIONS: Readonly<StorySections> = Object.freeze({
   sistemas: "service-a (API de listagem); front-end do painel.",
   escopo: 'Botão "Exportar CSV" na lista; respeita o filtro ativo.',
   fora: "Exportação em XLSX; agendamento de exportações.",
-  testes: "Validar filtro ativo, lista vazia e caracteres especiais no CSV.",
+  // Left empty on purpose, as the design does: the example then shows all three kinds of
+  // pre-check line (an empty section, a vague criterion, a criterion with no scenario).
+  testes: "",
   impactos: "Menos trabalho manual; sem impacto em dados existentes.",
 });
 
