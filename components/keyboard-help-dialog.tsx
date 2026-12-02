@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { KEYBOARD_SHORTCUT_GROUPS } from "@/lib/keyboard-shortcuts";
-import { useCapabilities } from "@/hooks/use-capabilities";
+import { useFrameCapabilities } from "@/components/shell/frame-capabilities";
 
 export function ShortcutKeys({ keys, sequence }: { keys: string[]; sequence?: boolean }) {
   return (
@@ -31,8 +31,8 @@ export function KeyboardHelpDialog({
   open: boolean;
   onOpenChangeAction: (open: boolean) => void;
 }) {
-  const caps = useCapabilities();
-  const showNotes = caps.data?.notes === true;
+  const { caps } = useFrameCapabilities();
+  const showNotes = caps.notes === true;
   const groups = React.useMemo(
     () =>
       KEYBOARD_SHORTCUT_GROUPS.map((group) => ({

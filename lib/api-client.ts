@@ -157,7 +157,8 @@ const base = (projectId: string) => `/api/p/${enc(projectId)}`;
 export const ALL_BEADS_STREAM_URL = "/api/all/beads/stream";
 
 export interface CapabilitiesResponse {
-  workDashboardUrl: string | null;
+  work: boolean;
+  humanActor: string;
   chain: boolean;
   notes: boolean;
   obsidianVault: string | null;

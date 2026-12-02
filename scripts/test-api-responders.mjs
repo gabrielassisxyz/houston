@@ -64,7 +64,7 @@ try {
     const res = await getInPage(path);
     assert.equal(res.status, 200, `${path} answers 200`);
   }
-  assert.deepEqual((await getInPage("/api/capabilities")).body, { workDashboardUrl: null, chain: false, notes: false, obsidianVault: null }, "capabilities answers the shared shape");
+  assert.deepEqual((await getInPage("/api/capabilities")).body, { work: false, humanActor: "reviewer", chain: false, notes: false, obsidianVault: null }, "capabilities answers the shared shape");
   assert.deepEqual((await getInPage("/api/viewer-mode")).body, { readOnly: false }, "viewer-mode answers the shared shape");
   assert.deepEqual((await getInPage("/api/all/beads")).body.meta.kind, "all", "all-beads answers the shared kind");
   assert.deepEqual((await getInPage("/api/sprints")).body, { sprints: [] }, "sprints answers the shared shape");

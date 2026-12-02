@@ -9,7 +9,6 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { toastError } from "@/components/error-toast";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { moveInEdit, moveOutEdit, sizeEdit, useSprintLabels } from "@/hooks/use-sprint-labels";
-import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { CapacityBar } from "@/components/sprints/capacity-bar";
 import { SprintBeadRow } from "@/components/sprints/sprint-bead-row";
 import { BacklogFilters, backlogOf, newestFirst } from "@/components/sprints/sprint-backlog";
@@ -332,7 +331,6 @@ export function SprintDetail({ sprintId }: { sprintId: string }) {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-      <ReadOnlyBanner />
       <Header sprintId={sprintId} />
       <FailedNotice failed={failed} />
       {!beadsQuery.data && beadsQuery.error && (

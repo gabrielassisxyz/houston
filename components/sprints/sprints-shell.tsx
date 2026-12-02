@@ -14,7 +14,6 @@ import {
 import { useAllBeads, useAllBeadsStream } from "@/hooks/use-all-beads";
 import { useDeleteSprint, useSprints } from "@/hooks/use-sprints";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
-import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { toastError } from "@/components/error-toast";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { SprintForm } from "@/components/sprints/sprint-form";
@@ -292,7 +291,6 @@ export function SprintsShell() {
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
-      <ReadOnlyBanner />
       <Header onCreate={() => openForm(null)} readOnly={readOnly} />
       <FailedNotice failed={failed} />
       {beadState === "failed" && (
