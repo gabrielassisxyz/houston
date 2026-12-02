@@ -221,7 +221,7 @@ try {
   assert.equal(await header.getByRole("link", { name: "Sprints", exact: true }).getAttribute("href"), "/sprints");
   assert.match(await header.innerText(), /Nov 23 – 28, 2026/, "crumb includes sprint dates");
   const boardHref = await header.getByRole("link", { name: "Open board", exact: true }).getAttribute("href");
-  assert.equal(boardHref, `/all?label=sprint%3A${ID}&done=all`, "Open board link encodes sprint label and done=all");
+  assert.equal(boardHref, `/all?sprint=${ID}&done=all`, "Open board link opens the sprint facet with done=all");
   assert.equal(await header.getByRole("button", { name: "Start sprint", exact: true }).count(), 1, "Start sprint sits in toolbar strip");
 
   // Pool lists only open, non-epic, non-archived beads in no sprint.

@@ -1,11 +1,15 @@
 import { BEAD_STATUSES, BEAD_TYPES, type Bead } from "./schema";
 import { beadOrigin } from "./attribution";
 import { projectOf } from "./aggregate";
+import { isSprintLabel, sprintIdOfFilter, sprintIdsOf, sprintLabel } from "./sprint-model";
+
+/** Sentinel value for the `sprint` facet: beads carrying no `sprint:` label at all. */
+export const NO_SPRINT = "none";
 
 /**
- * Shared bead filter model used by both the Board and List views. Every facet is
- * multi-select; an empty array means "no constraint" (show all). `search` matches
- * id / title / assignee / labels / external_ref.
+ * Shared bead filter model used by both the Board and List views. Every multi-value
+ * facet is multi-select; an empty array (or `sprint: null`) means "no constraint"
+ * (show all). `search` matches id / title / assignee / labels / external_ref.
  */
 export interface Filters {
   status: string[];
@@ -15,6 +19,7 @@ export interface Filters {
   labels: string[];
   assignee: string[];
   projects: string[];
+  sprint: string | null;
   search: string;
 }
 
@@ -26,6 +31,7 @@ export const emptyFilters: Filters = {
   labels: [],
   assignee: [],
   projects: [],
+  sprint: null,
   search: "",
 };
 
@@ -37,6 +43,7 @@ const FILTER_PARAMS = [
   "label",
   "assignee",
   "project",
+  "sprint",
   "q",
 ] as const;
 
@@ -56,6 +63,19 @@ function boundedValues(
 
 /** Parse the shared Board/List filters from bookmarkable query parameters. */
 export function filtersFromSearchParams(params: SearchParamsReader): Filters {
+  const rawSprint = params.getAll("sprint").find(Boolean) ?? null;
+  const rawLabels = distinctValues(params, "label");
+  const legacySprint = rawSprint === null ? sprintIdOfFilter(rawLabels) : null;
+  const sprint = rawSprint ?? legacySprint;
+  // When `sprint=` is present it decides and any `sprint:` label is dropped; when only a
+  // legacy sole `label=sprint:<id>` is present, it is promoted into the sprint facet.
+  const labels =
+    rawSprint !== null
+      ? rawLabels.filter((l) => !isSprintLabel(l))
+      : legacySprint !== null
+        ? []
+        : rawLabels;
+
   return {
     status: boundedValues(params, "status", BEAD_STATUSES),
     type: boundedValues(params, "type", BEAD_TYPES),
@@ -69,12 +89,33 @@ export function filtersFromSearchParams(params: SearchParamsReader): Filters {
         ),
     )],
     origin: boundedValues(params, "origin", ["human", "agent"]),
-    labels: distinctValues(params, "label"),
+    labels,
     // Unlike other string facets, empty explicitly means "Unassigned".
     assignee: [...new Set(params.getAll("assignee"))],
     projects: distinctValues(params, "project"),
+    sprint,
     search: params.get("q") ?? "",
   };
+}
+
+/**
+ * Rewrites a legacy sole `label=sprint:<id>` to `sprint=<id>`, and drops any `sprint:` label
+ * when `sprint=` is already present. Leaves every other parameter untouched.
+ */
+export function normalizeLegacySprintParams(params: URLSearchParams): void {
+  const rawSprint = params.getAll("sprint").find(Boolean) ?? null;
+  const rawLabels = distinctValues(params, "label");
+  if (rawSprint !== null) {
+    if (!rawLabels.some(isSprintLabel)) return;
+    const kept = rawLabels.filter((l) => !isSprintLabel(l));
+    params.delete("label");
+    for (const l of kept) params.append("label", l);
+    return;
+  }
+  const legacy = sprintIdOfFilter(rawLabels);
+  if (!legacy) return;
+  params.delete("label");
+  params.set("sprint", legacy);
 }
 
 /** Replace only filter parameters, preserving every unrelated query parameter. */
@@ -90,6 +131,7 @@ export function writeFiltersToSearchParams(
   for (const label of filters.labels) params.append("label", label);
   for (const assignee of filters.assignee) params.append("assignee", assignee);
   for (const project of filters.projects) params.append("project", project);
+  if (filters.sprint) params.set("sprint", filters.sprint);
   if (filters.search) params.set("q", filters.search);
 }
 
@@ -135,7 +177,11 @@ export const ARCHIVED_LABEL = "archived";
  */
 export function labelOptionsFrom(beads: Bead[]): { value: string; label: string }[] {
   const s = new Set<string>();
-  for (const b of beads) for (const l of b.labels ?? []) if (l !== ARCHIVED_LABEL) s.add(l);
+  for (const b of beads) {
+    for (const l of b.labels ?? []) {
+      if (l !== ARCHIVED_LABEL && !isSprintLabel(l)) s.add(l);
+    }
+  }
   return [...s].sort().map((l) => ({ value: l, label: l }));
 }
 
@@ -164,7 +210,8 @@ export function activeFilterCount(f: Filters): number {
     f.origin.length +
     f.labels.length +
     f.assignee.length +
-    f.projects.length
+    f.projects.length +
+    (f.sprint ? 1 : 0)
   );
 }
 
@@ -177,6 +224,13 @@ export function matchesFilters(b: Bead, f: Filters, humanAllowlist: string[]): b
   // A bead with no project never matches a chosen project.
   const project = projectOf(b);
   if (f.projects.length && (!project || !f.projects.includes(project.id))) return false;
+  // Sprint is its own facet, AND-ed with every other facet (including labels).
+  // `sprint=none` requires no `sprint:` label at all, so orphan sprint labels are excluded.
+  if (f.sprint === NO_SPRINT) {
+    if (sprintIdsOf(b.labels ?? []).length > 0) return false;
+  } else if (f.sprint !== null) {
+    if (!(b.labels ?? []).includes(sprintLabel(f.sprint))) return false;
+  }
   // OR within the facet, like every other facet above; AND across facets.
   if (f.labels.length && !f.labels.some((l) => (b.labels ?? []).includes(l))) return false;
   const q = f.search.trim().toLowerCase();

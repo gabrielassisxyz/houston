@@ -4,9 +4,11 @@ import * as React from "react";
 import {
   emptyFilters,
   filtersFromSearchParams,
+  NO_SPRINT,
   writeFiltersToSearchParams,
   type Filters,
 } from "@/lib/filters";
+import { doneWindowToWrite, type DoneWindow } from "@/lib/done-window";
 import { useUrlState } from "@/hooks/use-url-state";
 
 function sameFacets(a: Filters, b: Filters): boolean {
@@ -17,7 +19,8 @@ function sameFacets(a: Filters, b: Filters): boolean {
     a.origin.join("\0") === b.origin.join("\0") &&
     a.labels.join("\0") === b.labels.join("\0") &&
     a.assignee.join("\0") === b.assignee.join("\0") &&
-    a.projects.join("\0") === b.projects.join("\0")
+    a.projects.join("\0") === b.projects.join("\0") &&
+    a.sprint === b.sprint
   );
 }
 
@@ -62,6 +65,28 @@ export function useUrlFilters() {
     [filters, updateUrl],
   );
 
+  /**
+   * Picks a sprint (or "none", or null for any) in a single history entry.
+   * Choosing a sprint widens the Done period to "all" in the same URL update
+   * so one Back undoes both; clearing or choosing "No sprint" leaves Done alone.
+   */
+  const setSprint = React.useCallback(
+    (sprint: string | null, doneFallback: DoneWindow = "all") => {
+      const next: Filters = { ...filters, sprint };
+      setPendingSearch(next.search);
+      updateUrl((params) => {
+        writeFiltersToSearchParams(params, next);
+        if (sprint !== null && sprint !== NO_SPRINT) {
+          const written = doneWindowToWrite("all", doneFallback);
+          if (written === null) params.delete("done");
+          else params.set("done", written);
+        }
+      }, "push");
+      searchEntry.current = null;
+    },
+    [filters, updateUrl],
+  );
+
   const setShowArchived = React.useCallback(
     (show: boolean) => {
       updateUrl((params) => {
@@ -87,5 +112,5 @@ export function useUrlFilters() {
     updateUrl((params) => params.delete("q"), "replace");
   }, [updateUrl]);
 
-  return { filters, setFilters, showArchived, setShowArchived, clearFilters, clearSearch };
+  return { filters, setFilters, setSprint, showArchived, setShowArchived, clearFilters, clearSearch };
 }

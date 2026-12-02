@@ -27,7 +27,6 @@ import { CreateBeadModal } from "@/components/create-bead-modal";
 import { Sidebar } from "@/components/sidebar";
 import { allProjectsViews } from "@/lib/views";
 import type { View } from "@/components/app-context";
-import { SprintBoardBar } from "@/components/sprints/sprint-board-bar";
 import { ProjectChooser, type ProjectChoice } from "@/components/project-chooser";
 import {
   ProjectScope,
@@ -352,8 +351,6 @@ export function AllProjectsShell() {
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[900px]:flex-row">
           <Sidebar view={view} onView={setView} projectId={ALL_PROJECT_ID} views={allProjectsViews()} />
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {/* The epics view obeys no filter here, so it is never the view of one sprint. */}
-            {view !== "epics" && <SprintBoardBar />}
             <FailedNotice failed={failed} />
             <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
               {errorMessage ? (

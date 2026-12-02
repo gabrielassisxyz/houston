@@ -659,22 +659,6 @@ const serverStore = createSprintStore(serverFile);
     assert.match(await capBar.innerText(), /3 over capacity/, 'CapacityBar with 0 stays a limit of zero');
     assert.equal(await capBar.locator('[class*="bg-[var(--surface-3)]"]').count(), 1, 'CapacityBar with 0 keeps its bar');
 
-    // 4. SprintBoardBar (/all?label=sprint:<id>&done=all): null has no denominator; 0 shows 3 / 0 points.
-    await page.goto(`${base}/all?label=sprint%3A${nullStart}&done=all`);
-    await page.locator(`[data-keyboard-bead-id="${projectId}:${bNull}"]`).waitFor();
-    const boardBar = page.getByTestId('sprint-board-bar');
-    if ((await boardBar.count()) > 0) {
-      await boardBar.getByText('3 points').waitFor();
-      const boardText = await boardBar.innerText();
-      assert.ok(!boardText.includes('/'), `SprintBoardBar with null has no denominator: ${boardText}`);
-      assert.ok(!boardText.includes('null'), `SprintBoardBar with null never prints null: ${boardText}`);
-      assert.ok(!boardText.includes('over capacity'), `SprintBoardBar with null is never over capacity: ${boardText}`);
-
-      await page.goto(`${base}/all?label=sprint%3A${zeroStart}&done=all`);
-      await page.locator(`[data-keyboard-bead-id="${projectId}:${bZero}"]`).waitFor();
-      await boardBar.getByText('3 / 0 points').waitFor();
-    }
-
     await context.close();
   } finally {
     await browser.close();
