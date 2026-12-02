@@ -183,6 +183,10 @@ async function openContext({ width = 1440, theme = "light" } = {}) {
       state.snapshotGets += 1;
       return route.fulfill({ json: state.snapshot() });
     }
+    // A row opens the detail, which asks for its incident; this script checks only the address.
+    if (request.method() === "GET" && path.startsWith("/api/work/incidents/")) {
+      return route.fulfill({ status: 404, json: { missing: true } });
+    }
     if (await answerShared(route, { capabilities: { work: state.work }, readOnly: false })) return;
     return failUnknown(route);
   });
