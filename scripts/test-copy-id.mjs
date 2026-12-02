@@ -1,7 +1,7 @@
 // Y copies the selected (or drawer-open) bead's ID; project data is intercepted.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, 'Set SCOTTY_TEST_URL to an isolated demo server');
 const bead = id => ({id, title: `Copy ${id}`, status:'open', issue_type:'task', priority:2, labels:[], dependencies:[], created_at:'2026-09-01T00:00:00Z', updated_at:'2026-09-01T00:00:00Z'});

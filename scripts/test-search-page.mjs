@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { obsidianLink } from "../lib/obsidian-link.ts";
-import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody } from "./lib/api-responders.mjs";
 
 // The vault name is encoded as strictly as the path: a name holding `&` or `#`
 // would otherwise end the vault parameter early. The browser fixtures name a

@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { chromium } from "playwright";
-import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");

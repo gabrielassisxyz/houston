@@ -4,15 +4,7 @@
 // or written. What the page writes in editing mode is test-all-page-writes.mjs's to check.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import {
-  allBeadsBody,
-  capabilitiesBody,
-  failUnknown,
-  snapshotBody,
-  sprintsBody,
-  unexpectedError,
-  viewerModeBody,
-} from "./lib/api-responders.mjs";
+import { capabilitiesBody, failUnknown, snapshotBody, sprintsBody, unexpectedError, viewerModeBody } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated server started from the current build");

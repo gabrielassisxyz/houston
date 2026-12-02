@@ -1,7 +1,7 @@
 // Human-approval gates: both approval surfaces must leave an auditable, safe close reason.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { capabilitiesBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
 
 const base = process.env.SCOTTY_TEST_URL;
 assert.ok(base, "Set SCOTTY_TEST_URL to an isolated demo server");

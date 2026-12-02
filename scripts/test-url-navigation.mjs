@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const nodeRequire = createRequire(import.meta.url);
 import ts from 'typescript';
 import { chromium } from 'playwright';
-import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, unexpectedError, failUnknown } from "./lib/api-responders.mjs";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 const cache = new Map();
 function load(relative) {
   const url = new URL(relative, import.meta.url);
