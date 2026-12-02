@@ -402,6 +402,8 @@ try {
       ...realFs,
       writeFileSync: (target, data, opts) => {
         if (target === failBackup) {
+          // The disk fills part way through: the file exists, holding the first bytes only.
+          realFs.writeFileSync(target, data.subarray(0, 10), opts);
           const err = new Error('injected backup failure');
           err.code = 'ENOSPC';
           throw err;
@@ -419,7 +421,10 @@ try {
     });
     assert.equal(renameCalled, false, 'rename is not called when backup creation fails');
     assert.deepEqual(fs.readFileSync(failFile), v1Raw, 'version-1 file is untouched when backup fails');
-    assert.deepEqual(fs.readdirSync(failDir), ['sprints.json'], 'temp file is cleaned up when backup fails');
+    assert.deepEqual(fs.readdirSync(failDir), ['sprints.json'], 'temp file and partial backup are removed when backup fails');
+    // The next write, with room on the disk, makes the backup whole.
+    await load('sprints').createSprintStore(failFile).patch('2026-11-02', { capacity: null });
+    assert.deepEqual(fs.readFileSync(failBackup), v1Raw, 'backup written after a failed attempt is the whole version-1 file');
   }
 } finally {
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });

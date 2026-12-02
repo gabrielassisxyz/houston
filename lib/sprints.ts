@@ -71,6 +71,10 @@ export function createSprintStore(file: string = defaultFile()) {
       fs.writeFileSync(backup, raw, { flag: "wx", mode: 0o600 });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "EEXIST") return;
+      // Any other failure happened after "wx" created the file or before anything existed.
+      // A half-written backup left behind would satisfy EEXIST on the next write, which
+      // would then upgrade the file with a truncated backup beside it.
+      fs.rmSync(backup, { force: true });
       throw e;
     }
   }
