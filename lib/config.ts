@@ -83,6 +83,37 @@ export interface AppConfig {
 }
 
 /**
+ * The keys a page may read. Every answer that carries the config sends this
+ * projection rather than the config itself, so a key added to `AppConfig`
+ * stays on the server until it is named here.
+ */
+export const PUBLIC_CONFIG_KEYS = [
+  "humanActor",
+  "humanAllowlist",
+  "pollIntervalMs",
+  "projects",
+  "orders",
+  "gamification",
+  "humanActorChosen",
+  "workDashboardUrl",
+  "snapshotPath",
+  "serviceNowHost",
+  "githubOrgs",
+  "notesServiceUrl",
+  "obsidianVault",
+] as const satisfies readonly (keyof AppConfig)[];
+
+export type PublicConfig = Pick<AppConfig, (typeof PUBLIC_CONFIG_KEYS)[number]>;
+
+export function publicConfig(cfg: AppConfig): PublicConfig {
+  const projected: Partial<Record<keyof AppConfig, unknown>> = {};
+  for (const key of PUBLIC_CONFIG_KEYS) {
+    if (cfg[key] !== undefined) projected[key] = cfg[key];
+  }
+  return projected as PublicConfig;
+}
+
+/**
  * Patch type for `saveConfig`: `workDashboardUrl`, `snapshotPath`,
  * `serviceNowHost`, `notesServiceUrl` and `obsidianVault` are `string | null`,
  * `githubOrgs` is `string[] | null`, with `null` removing the key.

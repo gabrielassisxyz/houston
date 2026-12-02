@@ -1,4 +1,4 @@
-import { getConfig, saveConfig } from "@/lib/config";
+import { getConfig, publicConfig, saveConfig } from "@/lib/config";
 import { resetStore } from "@/lib/store";
 import { ok, fail } from "@/lib/api";
 import { z } from "zod";
@@ -19,7 +19,7 @@ const patchSchema = z.object({
 });
 
 export async function GET() {
-  return ok(getConfig());
+  return ok(publicConfig(getConfig()));
 }
 
 export async function PUT(req: Request) {
@@ -45,7 +45,7 @@ export async function PUT(req: Request) {
     // Actor changes affect write attribution; drop cached stores so the next
     // write picks up the new value.
     resetStore();
-    return ok(next);
+    return ok(publicConfig(next));
   } catch (e) {
     return fail(e);
   }

@@ -1,5 +1,5 @@
 import { getStore } from "@/lib/store";
-import { getConfig, getProject } from "@/lib/config";
+import { getConfig, getProject, publicConfig } from "@/lib/config";
 import { ok, fail } from "@/lib/api";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ project
           ? { id: project.id, name: project.name, path: project.path, pipelineRepo: project.pipelineRepo }
           : { id: project.id, name: project.name, path: project.path }
         : null,
-      config: cfg,
+      config: publicConfig(cfg),
     });
   } catch (e) {
     return fail(e);
