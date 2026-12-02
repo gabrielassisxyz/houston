@@ -1,0 +1,508 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-19T09:11:00-03:00",
+  "comparison": {
+    "snapshot_at": "2026-11-19T09:11:00-03:00",
+    "reference": "yesterday",
+    "reference_at": "2026-11-18T09:10:00-03:00",
+    "sources": {
+      "incidents": {
+        "available": true,
+        "records": {
+          "00000000000000000000000000000101": {
+            "kind": "new",
+            "changed": [],
+            "chronic": false
+          },
+          "00000000000000000000000000000102": {
+            "kind": "changed",
+            "changed": ["state", "assignee"],
+            "chronic": true
+          }
+        },
+        "left": [
+          {
+            "key": "00000000000000000000000000000199",
+            "label": "INC00000099"
+          }
+        ]
+      }
+    }
+  },
+  "morning": {
+    "summary": "Synthetic extra top-level block outside the contract."
+  },
+  "sources": {
+    "incidents": {
+      "label": "Incidents",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/incident_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000101",
+          "number": "INC00000001",
+          "title": "Synthetic business incident",
+          "state": "In Progress",
+          "link": "https://example.com/incident.do?sys_id=00000000000000000000000000000101",
+          "type": "business",
+          "service": "service-a",
+          "priority": "2 - High",
+          "assignee": "Example assignee",
+          "opened_at": "18/11/2026 09:00:00",
+          "updated_at": "19/11/2026 08:45:00",
+          "detail": {
+            "description": "Synthetic incident description.",
+            "attributes": [
+              { "label": "Service", "value": "service-a", "sub": "Primary" }
+            ],
+            "classification": [
+              { "label": "Category", "value": "Example category" }
+            ],
+            "opening": [
+              { "label": "Channel", "value": "Portal" }
+            ],
+            "notes": [
+              {
+                "author": "Example author",
+                "kind": "work",
+                "hidden": false,
+                "at": "2026-11-19T08:40:00-03:00",
+                "body": "Synthetic work note."
+              },
+              {
+                "author": "System",
+                "kind": "system",
+                "hidden": true,
+                "at": "2026-11-18T09:00:00-03:00",
+                "body": "Synthetic system note."
+              }
+            ],
+            "tasks": [
+              {
+                "key": "00000000000000000000000000000111",
+                "number": "TASK00000001",
+                "title": "Synthetic incident task",
+                "state": "Open",
+                "group": "Example group",
+                "assignee": "Example assignee",
+                "updated_at": "19/11/2026 08:30:00",
+                "link": "https://example.com/incident_task.do?sys_id=00000000000000000000000000000111"
+              }
+            ],
+            "attachments": [
+              {
+                "name": "evidence.txt",
+                "meta": "12 KB · text/plain · Example author · 19/11/2026 08:42",
+                "link": "https://example.com/sys_attachment.do?sys_id=00000000000000000000000000000112"
+              }
+            ],
+            "transcript": "Synthetic transcript text."
+          }
+        },
+        {
+          "key": "00000000000000000000000000000102",
+          "number": "INC00000002",
+          "title": "Synthetic monitoring incident",
+          "state": "New",
+          "link": "https://example.com/incident.do?sys_id=00000000000000000000000000000102",
+          "type": "monitoring",
+          "service": "service-b",
+          "priority": "3 - Moderate",
+          "assignee": "Example assignee",
+          "opened_at": "17/11/2026 14:00:00",
+          "updated_at": "19/11/2026 07:15:00"
+        }
+      ]
+    },
+    "changes": {
+      "label": "Changes",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/change_request_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000201",
+          "number": "CHG00000001",
+          "title": "Synthetic change",
+          "state": "Scheduled",
+          "link": "https://example.com/change_request.do?sys_id=00000000000000000000000000000201",
+          "type": "Normal",
+          "service": "service-a",
+          "priority": "3 - Moderate",
+          "assignee": "Example assignee",
+          "opened_at": "15/11/2026 10:00:00",
+          "updated_at": "19/11/2026 08:00:00",
+          "window_start": "20/11/2026 09:00:00",
+          "window_end": "20/11/2026 11:00:00"
+        }
+      ]
+    },
+    "work_tracker_stories": {
+      "label": "Stories",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/rm_story_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000301",
+          "number": "STRY00000001",
+          "title": "Synthetic story",
+          "state": "Work in progress",
+          "link": "https://example.com/rm_story.do?sys_id=00000000000000000000000000000301",
+          "sprint": "sprint-a",
+          "type": "Feature",
+          "service": "service-a",
+          "priority": "2 - High",
+          "assignee": "Example assignee",
+          "opened_at": "10/11/2026 09:00:00",
+          "updated_at": "19/11/2026 08:10:00",
+          "quality": "85%"
+        }
+      ]
+    },
+    "work_tracker_bugs": {
+      "label": "Bugs",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/rm_defect_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000401",
+          "number": "BUG00000001",
+          "title": "Synthetic bug",
+          "state": "Open",
+          "link": "https://example.com/rm_defect.do?sys_id=00000000000000000000000000000401",
+          "sprint": "sprint-a",
+          "type": "Defect",
+          "service": "service-a",
+          "priority": "2 - High",
+          "assignee": "Example assignee",
+          "opened_at": "11/11/2026 09:00:00",
+          "updated_at": "19/11/2026 08:15:00",
+          "quality": "90%"
+        }
+      ]
+    },
+    "work_tracker_tasks": {
+      "label": "Tasks",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/rm_task_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000501",
+          "number": "TASK00000001",
+          "title": "Synthetic task",
+          "state": "Open",
+          "link": "https://example.com/rm_task.do?sys_id=00000000000000000000000000000501",
+          "sprint": "sprint-a",
+          "type": "Task",
+          "service": "service-a",
+          "priority": "3 - Moderate",
+          "assignee": "Example assignee",
+          "opened_at": "12/11/2026 09:00:00",
+          "updated_at": "19/11/2026 08:20:00",
+          "quality": "100%"
+        }
+      ]
+    },
+    "work_tracker_subtasks": {
+      "label": "Subtasks",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/rm_subtask_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000601",
+          "number": "STSK00000001",
+          "title": "Synthetic subtask",
+          "state": "Open",
+          "link": "https://example.com/rm_subtask.do?sys_id=00000000000000000000000000000601",
+          "sprint": "sprint-a",
+          "type": "Subtask",
+          "service": "service-a",
+          "priority": "4 - Low",
+          "assignee": "Example assignee",
+          "opened_at": "13/11/2026 09:00:00",
+          "updated_at": "19/11/2026 08:25:00",
+          "quality": "100%"
+        }
+      ]
+    },
+    "ritms": {
+      "label": "Request items",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/sc_req_item_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000701",
+          "number": "RITM00000001",
+          "title": "Synthetic request item",
+          "state": "Open",
+          "link": "https://example.com/sc_req_item.do?sys_id=00000000000000000000000000000701",
+          "type": "Request",
+          "service": "service-a",
+          "priority": "3 - Moderate",
+          "assignee": "Example assignee",
+          "opened_at": "14/11/2026 09:00:00",
+          "updated_at": "19/11/2026 08:30:00",
+          "catalog_item": "Example catalog item"
+        }
+      ]
+    },
+    "approvals": {
+      "label": "Approvals",
+      "provider": "servicenow",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/sysapproval_approver_list.do?sysparm_query=scope-a",
+      "records": [
+        {
+          "key": "00000000000000000000000000000801",
+          "number": "CHG00000001",
+          "title": "Synthetic change",
+          "state": "Requested",
+          "link": "https://example.com/sysapproval_approver.do?sys_id=00000000000000000000000000000801",
+          "record_type": "change_request",
+          "reference": "CHG00000001",
+          "priority": "3 - Moderate",
+          "assignee": "Example assignee",
+          "opened_at": "15/11/2026 10:00:00",
+          "updated_at": "19/11/2026 08:00:00"
+        }
+      ]
+    },
+    "pipeline": {
+      "label": "Pipeline",
+      "provider": "pipeline",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://github.com/org/repo-a/actions",
+      "records": [
+        {
+          "key": "run:org/repo-a:101",
+          "kind": "run",
+          "repo": "org/repo-a",
+          "id": 101,
+          "created_at": "2026-11-19T08:00:00-03:00",
+          "status": "waiting",
+          "conclusion": null,
+          "head": "release/example-a",
+          "changes": ["CHG00000001"],
+          "existing_prs": [201],
+          "annotations_complete": true,
+          "gates": ["approval-a"],
+          "scheduled_for": ["20/11/2026 09:00"],
+          "known_warning": false
+        },
+        {
+          "key": "run:org/repo-b:102",
+          "kind": "run",
+          "repo": "org/repo-b",
+          "id": 102,
+          "created_at": "2026-11-19T07:00:00-03:00",
+          "status": "completed",
+          "conclusion": "success",
+          "head": null
+        },
+        {
+          "key": "pr:org/repo-a:201",
+          "kind": "pr",
+          "repo": "org/repo-a",
+          "number": 201,
+          "base": "main",
+          "head": "release/example-a",
+          "anomalies": ["stale_release"],
+          "author": "human",
+          "created_at": "2026-11-19T07:30:00-03:00"
+        },
+        {
+          "key": "issue:org/repo-b:pulls",
+          "kind": "issue",
+          "repo": "org/repo-b",
+          "part": "pulls",
+          "run_id": null,
+          "error": "The read command did not finish."
+        },
+        {
+          "key": "issue:org/repo-a:annotations:101",
+          "kind": "issue",
+          "repo": "org/repo-a",
+          "part": "annotations",
+          "run_id": 101,
+          "error": "The read command did not finish."
+        },
+        {
+          "key": "issue:budget",
+          "kind": "issue",
+          "part": "budget",
+          "limit": 120,
+          "used": 95
+        }
+      ]
+    },
+    "daily_load": {
+      "label": "Daily load",
+      "provider": null,
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/daily-load",
+      "records": [],
+      "summary": {
+        "date": "2026-11-19",
+        "day_status": "ok",
+        "started_at": "2026-11-19T04:15:00-03:00",
+        "finished_at": "2026-11-19T05:05:00-03:00",
+        "state": "SUCCEEDED",
+        "failures": 0,
+        "failures_since": "2026-11-15"
+      },
+      "days": [
+        {
+          "date": "2026-11-19",
+          "started_at": "2026-11-19T04:15:00-03:00",
+          "finished_at": "2026-11-19T05:05:00-03:00",
+          "state": "SUCCEEDED"
+        },
+        {
+          "date": "2026-11-18",
+          "started_at": "2026-11-18T04:20:00-03:00",
+          "finished_at": "2026-11-18T05:10:00-03:00",
+          "state": "SUCCEEDED"
+        }
+      ],
+      "dispatch": [
+        { "label": "Rule A", "value": "Enabled" }
+      ],
+      "alarms": [
+        { "label": "Alarm A", "value": "OK" }
+      ],
+      "dispatch_expected": true
+    },
+    "observability_logs": {
+      "label": "Logs",
+      "provider": "monitoring",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/logs",
+      "records": [
+        {
+          "service": "service-a",
+          "errors_last_hour": 12,
+          "errors_d1": 40,
+          "errors_d7": 210
+        }
+      ]
+    },
+    "observability_apm": {
+      "label": "APM",
+      "provider": "monitoring",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/apm",
+      "records": [
+        {
+          "service": "service-a",
+          "status": "ok",
+          "latency_p95_ms": 146.2,
+          "error_rate": 0.004
+        },
+        {
+          "service": "service-b",
+          "status": "no_data"
+        }
+      ]
+    },
+    "observability_monitors": {
+      "label": "Monitors",
+      "provider": "monitoring",
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "source_url": "https://example.com/monitors",
+      "records": [
+        {
+          "service": "service-a",
+          "monitors": [
+            { "id": 1001, "state": "OK" },
+            { "id": 1002, "state": "Warn" }
+          ]
+        }
+      ]
+    },
+    "series": {
+      "label": "Series of 24 h",
+      "provider": null,
+      "status": "ok",
+      "complete": true,
+      "last_attempt_at": "2026-11-19T09:10:00-03:00",
+      "last_success_at": "2026-11-19T09:10:30-03:00",
+      "error": null,
+      "interval_minutes": 30,
+      "end_at": "2026-11-19T09:00:00-03:00",
+      "records": [
+        {
+          "service": "service-a",
+          "metrics": {
+            "log_errors": [20, null, 12],
+            "latency_p95_ms": [146.2, 138.0, 141.5],
+            "requests": [1184, 1210, 1195],
+            "errors_5xx": [0, 0, 2]
+          }
+        }
+      ]
+    },
+    "future_source": {
+      "label": 99,
+      "status": "unknown",
+      "records": "not a list"
+    }
+  }
+}
