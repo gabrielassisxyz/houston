@@ -52,6 +52,7 @@ const { summarizeSnapshot, shapeIncidentDetail } = load("work-summary");
 const SETTINGS = { serviceNowHost: "example.com", githubOrgs: ["org"] };
 
 const DASH = "—";
+const EN_DASH = "–";
 const MORNING = "2026-11-19T09:13:00-03:00";
 const HOSTILE = '<img src=x onerror="window.__hostile=1">';
 const SAMPLE = JSON.parse(fs.readFileSync(new URL("./fixtures/snapshot-full.json", import.meta.url), "utf8"));
@@ -144,6 +145,29 @@ const DAYS = {
   }),
   noNewIncidents: day((doc) => {
     doc.comparison.sources.incidents.records["00000000000000000000000000000101"].kind = "same";
+  }),
+  loadFailed: day((doc) => {
+    doc.sources.daily_load.summary.day_status = "failed";
+    doc.sources.daily_load.days = structuredClone(FULL_DAYS);
+    doc.sources.incidents.records[0].priority = "P3 (Moderada)";
+  }),
+  loadLate: day((doc) => {
+    doc.sources.daily_load.summary.day_status = "late";
+    doc.sources.daily_load.days = structuredClone(FULL_DAYS);
+  }),
+  loadNotCollected: day((doc) => {
+    doc.sources.daily_load = {
+      label: "Carga diária",
+      provider: "aws",
+      status: "not_collected",
+      complete: false,
+      last_attempt_at: null,
+      last_success_at: null,
+      error: null,
+      days: [],
+      dispatch: [],
+      alarms: [],
+    };
   }),
   unavailable: day((doc) => {
     const loadSrc = doc.sources.daily_load;
@@ -297,8 +321,19 @@ async function drawnColors(locator) {
       brand: toRgba(root.getPropertyValue("--brand").trim()),
       text: toRgba(root.getPropertyValue("--text").trim()),
       text2: toRgba(root.getPropertyValue("--text-2").trim()),
+      text3: toRgba(root.getPropertyValue("--text-3").trim()),
     };
   });
+}
+
+async function assertAllHourAxes(expected, message) {
+  const axes = await page.locator("[data-series-hours]").evaluateAll((els) =>
+    els.map((el) => Array.from(el.querySelectorAll("[data-hour-mark]"), (mark) => mark.textContent)),
+  );
+  assert.equal(axes.length, 4, `${message}: four hour axes (one per column)`);
+  for (let i = 0; i < axes.length; i += 1) {
+    assert.deepEqual(axes[i], expected, `${message}: column ${i + 1}`);
+  }
 }
 
 const sidebar = () => page.locator('aside[aria-label="Navegação principal"]:visible');
@@ -346,6 +381,7 @@ try {
   assert.equal(await incRow.locator('[data-col="number"]').textContent(), "INC00000001");
   assert.equal(await incRow.locator('[data-col="title"]').textContent(), "Synthetic business incident");
   assert.equal(await incRow.locator('[data-col="service"]').textContent(), "service-a");
+  assert.equal(await incRow.locator('[data-col="priority"]').textContent(), "2", "priority shows code only");
   assert.equal(await incRow.locator('[data-col="opened_at"]').textContent(), "18/11/2026 09:00:00", "opened_at shown verbatim as exported");
 
   // Section 2: Daily load (today + 4 previous)
@@ -429,12 +465,8 @@ try {
   assert.equal(await bReq.locator("[data-series-current]").textContent(), DASH);
   assert.equal(await bReq.locator("[data-series-chart]").count(), 0);
 
-  // Hour marks row (09h, 00h, 09h)
-  assert.deepEqual(
-    await page.locator("[data-series-hours]").first().locator("[data-hour-mark]").allTextContents(),
-    ["09h", "00h", "09h"],
-    "hour marks for 09:00 end_at",
-  );
+  // Hour marks row (all 4 columns show 09h, 00h, 09h)
+  await assertAllHourAxes(["09h", "00h", "09h"], "hour marks for 09:00 end_at");
 
   // Footer
   await page.getByText("Lista vazia ou ausente não prova que não há trabalho.", { exact: true }).waitFor();
@@ -465,19 +497,11 @@ try {
     ],
     "window ending inside night band shades two stretches",
   );
-  assert.deepEqual(
-    await page.locator("[data-series-hours]").first().locator("[data-hour-mark]").allTextContents(),
-    ["03h", "00h", "03h"],
-    "hour marks follow 03:00 end_at",
-  );
+  await assertAllHourAxes(["03h", "00h", "03h"], "hour marks follow 03:00 end_at");
 
   step = "hour marks follow 14:00 end_at";
   await openDay("afternoonMarks");
-  assert.deepEqual(
-    await page.locator("[data-series-hours]").first().locator("[data-hour-mark]").allTextContents(),
-    ["14h", "00h", "14h"],
-    "hour marks come from end_at, not fixed 09h",
-  );
+  await assertAllHourAxes(["14h", "00h", "14h"], "hour marks come from end_at, not fixed 09h");
 
   // --- 3. Without series source: fallback to logs + APM, no line, no peak, dashes in CloudWatch ---
   step = "without series (fallback mode)";
@@ -532,7 +556,47 @@ try {
   await openDay("noNewIncidents");
   assert.equal(await incidentsSection().count(), 0, "incidents section hidden when no incident is new");
 
-  // --- 6. Madrugada indisponível (daily_load auth_expired) ---
+  // --- 6. Non-ok daily-load statuses on today card and frame entry ---
+  step = "daily load failed (non-ok status + P3 priority code)";
+  await openDay("loadFailed");
+  await eventually(async () => (await frameOvernightGlyph().textContent()) === "!", "failed frame glyph is !");
+  assert.equal(await frameOvernightGlyph().getAttribute("title"), "Carga diária: Falhou");
+  assert.equal(await frameOvernightGlyph().getAttribute("data-day-status"), "failed");
+  const failedFrameColors = await drawnColors(frameOvernightGlyph());
+  assert.equal(failedFrameColors.color, failedFrameColors.alert, "failed frame glyph uses alert colour");
+  assert.equal(await page.locator("[data-load-today]").getAttribute("data-load-available"), "true");
+  assert.equal(await page.locator("[data-load-today]").getAttribute("data-day-status"), "failed");
+  assert.equal(await page.locator("[data-load-today-glyph]").textContent(), "!");
+  const failedCardColors = await drawnColors(page.locator("[data-load-today-glyph]"));
+  assert.equal(failedCardColors.bg, failedCardColors.alert, "failed today card badge uses alert background");
+  assert.equal(await page.locator('[data-load-today] [data-load-value="start"]').textContent(), "04:15");
+  assert.equal(
+    await page.locator('[data-overnight-incident="00000000000000000000000000000101"] [data-col="priority"]').textContent(),
+    "P3",
+    "priority code only for P3 (Moderada)",
+  );
+
+  step = "daily load late (non-ok status)";
+  await openDay("loadLate");
+  await eventually(
+    async () => (await frameOvernightGlyph().getAttribute("data-day-status")) === "late",
+    "late frame glyph reflects day_status=late",
+  );
+  assert.equal(await frameOvernightGlyph().textContent(), "!");
+  assert.equal(await frameOvernightGlyph().getAttribute("title"), "Carga diária: Rodou atrasada");
+  assert.equal(await page.locator("[data-load-today-glyph]").textContent(), "!");
+  const lateCardColors = await drawnColors(page.locator("[data-load-today-glyph]"));
+  assert.equal(lateCardColors.bg, lateCardColors.alert, "late today card badge uses alert background");
+
+  step = "daily load not collected (em dash in frame, en dash in today card)";
+  await openDay("loadNotCollected");
+  await eventually(async () => (await frameOvernightGlyph().textContent()) === DASH, "not_collected frame glyph is em dash");
+  assert.equal(await page.locator("[data-load-today]").getAttribute("data-load-available"), "false");
+  assert.equal(await page.locator("[data-load-today-glyph]").textContent(), EN_DASH, "not_collected card glyph is en dash");
+  const notCollectedCardColors = await drawnColors(page.locator("[data-load-today-glyph]"));
+  assert.equal(notCollectedCardColors.bg, notCollectedCardColors.text3, "not_collected card badge uses --text-3");
+
+  // --- 7. Madrugada indisponível (daily_load auth_expired) ---
   step = "Madrugada indisponível fixture";
   await openDay("unavailable");
   await eventually(async () => (await frameOvernightGlyph().textContent()) === "⊘", "frame glyph turns ⊘");
@@ -586,7 +650,22 @@ try {
     .evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
   assert.ok(servicesScroll.scroll > servicesScroll.client, "services grid scrolls sideways in its own box at 390px");
 
-  // --- 10. Unconfigured (work: false): notice shown, no snapshot request, no frame glyph ---
+  // --- 11. Unavailable snapshot (never read): notice shown, no overnight body, frame glyph is — ---
+  step = "unavailable snapshot";
+  await openContext({ width: 1440, timezoneId: "America/Sao_Paulo" });
+  state.snapshot = () => ({ available: false, pathId: "path-overnight", reason: "missing" });
+  await page.goto(`${base}/overnight`);
+  await page.locator('[data-work-notice="unavailable"]').waitFor();
+  assert.deepEqual(
+    await page.locator('[data-work-notice="unavailable"] p').allTextContents(),
+    ["Snapshot indisponível", "O arquivo de snapshot não pôde ser lido."],
+    "unavailable notice matches other work screens",
+  );
+  assert.equal(await page.locator('section[data-screen-label="Madrugada"]').count(), 0, "no overnight body without data");
+  assert.equal(await frameOvernightGlyph().textContent(), DASH, "frame glyph falls back to em dash without snapshot");
+  assert.equal(await frameOvernightGlyph().getAttribute("title"), "Carga diária: Não coletado");
+
+  // --- 12. Unconfigured (work: false): notice shown, no snapshot request, no frame glyph ---
   step = "work=false unconfigured";
   await openContext({ width: 1440, timezoneId: "America/Sao_Paulo" });
   state.work = false;
