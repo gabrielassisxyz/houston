@@ -161,6 +161,58 @@ to be framed. `X-Frame-Options` cannot name one allowed origin (its values are `
 with `X-Frame-Options` removed for it. A check on the request's fetch-metadata headers is relaxed
 the same way, for that document load only.
 
+## Collection token
+
+`workDashboardToken` is a secret that both the hub and the collector hold, so the collector can
+tell a collection request from the hub apart from any other caller on the machine. It is a
+server-only key: it is set in `config.json` and nowhere else.
+
+### Token rules
+
+The token is 16 to 256 characters, each a printable ASCII character from `!` (0x21) to `~`
+(0x7E). A space, a tab, a line break or any character outside ASCII is refused, because a space
+does not survive an HTTP header. A token that breaks a rule is ignored at startup with a warning
+that gives the reason and never the value.
+
+### Make and keep it
+
+Unload the hub, write a fresh token into the existing config object without replacing the other
+fields, keep the file readable by its owner only, and load the hub again:
+
+```bash
+launchctl bootout "gui/$(id -u)/houston.hub"
+node -e '
+const fs = require("node:fs");
+const crypto = require("node:crypto");
+const file = process.argv[1];
+const config = JSON.parse(fs.readFileSync(file, "utf8"));
+config.workDashboardToken = crypto.randomBytes(32).toString("hex");
+fs.writeFileSync(file, JSON.stringify(config, null, 2));
+' "${XDG_CONFIG_HOME:-$HOME/.config}/houston/config.json"
+chmod 600 "${XDG_CONFIG_HOME:-$HOME/.config}/houston/config.json"
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/houston.hub.plist"
+```
+
+The token is 64 hexadecimal characters drawn from the system's random source, and it never
+reaches the terminal or the shell history. The collector holds the same value in its own
+configuration, which lives outside this repository. Read it from the file when that
+configuration is set up:
+
+```bash
+node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).workDashboardToken' \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/houston/config.json"
+```
+
+Houston rewrites `config.json` with mode `0600` on every save and keeps the token across those
+saves. To replace the token, run the same steps again and give the collector the new value.
+
+### No route answers it
+
+`GET /api/config`, the project health check (`GET /api/p/<project>/doctor`) and the answer of
+`PUT /api/config` carry only the keys a page may read, and the token is not one of them. A
+`PUT /api/config` that names `workDashboardToken`, with any value including `null`, answers
+`400` with the code `server_only_key` and changes nothing.
+
 ## Chain: stories, tickets and the delivery pipeline
 
 Houston ties a bead to the work-tracker story or ticket its `external_ref` names, to the epic it

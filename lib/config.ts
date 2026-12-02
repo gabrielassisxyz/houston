@@ -8,6 +8,7 @@ import { checkObsidianVault } from "./config-values";
 import { checkLoopbackServiceUrl } from "./loopback-url";
 import { checkWorkDashboardUrl } from "./loopback-url";
 import { checkGithubOrgs, checkServiceNowHost, checkSnapshotPath, checkPipelineRepo } from "./config-values";
+import { checkWorkDashboardToken } from "./config-values";
 
 /**
  * Local app config (NOT stored in beads). Lives as a small JSON file under the
@@ -80,6 +81,12 @@ export interface AppConfig {
    * one. Absent when unset; `null` is never stored or returned.
    */
   obsidianVault?: string;
+  /**
+   * Shared secret that lets the hub ask the collector for a collection.
+   * Server-only: set in the config file and nowhere else, never part of
+   * `PublicConfig`, and absent from `SaveConfigPatch` so no route can write it.
+   */
+  workDashboardToken?: string;
 }
 
 /**
@@ -446,6 +453,15 @@ export function getConfig(): AppConfig {
       merged.obsidianVault = checked.value;
     } else {
       console.warn(`[houston] config: obsidianVault ignored: ${checked.reason}`);
+    }
+  }
+
+  if (onDisk && onDisk.workDashboardToken !== undefined) {
+    const checked = checkWorkDashboardToken(onDisk.workDashboardToken);
+    if (checked.ok) {
+      merged.workDashboardToken = checked.value;
+    } else {
+      console.warn(`[houston] config: workDashboardToken ignored: ${checked.reason}`);
     }
   }
 
