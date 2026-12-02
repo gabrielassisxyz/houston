@@ -55,6 +55,7 @@ try {
     if (tail === "beads/stream") return route.abort();
     if (tail === "beads") return route.fulfill({ json: { beads: projectData[id], meta: { kind: "demo", humanActor: "reviewer", humanAllowlist: ["reviewer"], pollIntervalMs: 1000 } } });
     if (tail === "activity") return route.fulfill({ json: { items: activity } });
+    if (tail === "order") return route.fulfill({ json: { orders: {} } });
     return failUnknown(route);
   });
   await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));

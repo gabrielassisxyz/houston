@@ -115,6 +115,7 @@ async function answerRead(route, s, path) {
   if (path === "/api/capabilities") {
     return route.fulfill({ json: capabilitiesBody() });
   }
+  if (path.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
   return failUnknown(route);
 }
 

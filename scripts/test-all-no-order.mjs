@@ -204,6 +204,7 @@ async function openScenario(url, { storedPrefs } = {}) {
     if (pathname === "/api/capabilities") {
       return route.fulfill({ json: capabilitiesBody() });
     }
+    if (pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
     return failUnknown(route);
   });
 

@@ -152,6 +152,9 @@ try {
     if (path === '/api/all/beads' && method === 'GET') {
       return route.fulfill({ json: allBeadsBody({ beads: [], projects: [], failed: [], readOnly: false }) });
     }
+    if (method === 'GET' && path.endsWith('/activity')) {
+      return route.fulfill({ json: { items: [] } });
+    }
     if (method === 'GET') {
       return failUnknown(route);
     }

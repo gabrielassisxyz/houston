@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import ts from "typescript";
-import { capabilitiesBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
+import { capabilitiesBody, viewerModeBody, snapshotBody, allBeadsBody, sprintsBody, failUnknown } from "./lib/api-responders.mjs";
 
 const nodeRequire = createRequire(import.meta.url);
 const cache = new Map();
@@ -189,6 +189,9 @@ async function allProjectsPage(beads) {
     if (path === "/api/capabilities") {
       return route.fulfill({ json: capabilitiesBody() });
     }
+    if (path === "/api/viewer-mode") return route.fulfill({ json: viewerModeBody() });
+    if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
+    if (path.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
     return failUnknown(route);
   });
   return { context, writes };
@@ -228,6 +231,9 @@ async function singleProjectPage(beads) {
     if (path === "/api/capabilities") {
       return route.fulfill({ json: capabilitiesBody() });
     }
+    if (path === "/api/viewer-mode") return route.fulfill({ json: viewerModeBody() });
+    if (path.endsWith("/order")) return route.fulfill({ json: { orders: {} } });
+    if (path.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
     return failUnknown(route);
   });
   return { context, writes };
