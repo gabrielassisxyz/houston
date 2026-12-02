@@ -49,10 +49,10 @@ try {
         });
       }
       const found = beads.find((entry) => path.endsWith(`/beads/${entry.id}`));
-      if (!found) if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+      if (found) return route.fulfill({ json: found });
+      if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
     if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
     return failUnknown(route);
-      return route.fulfill({ json: found });
     }
     const body = request.postData() ? JSON.parse(request.postData()) : null;
     writes.push({ path: path.replace("/api/p/demo", ""), method: request.method(), body });

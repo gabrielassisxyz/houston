@@ -46,10 +46,10 @@ try {
     }
     if (pathname.endsWith("/beads/stream")) return route.abort();
     const item = beads.find((b) => pathname.endsWith(`/beads/${b.id}`));
-    if (!item) if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (item) return route.fulfill({ json: item });
+    if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
     if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
     return failUnknown(route);
-    return route.fulfill({ json: item });
   });
   await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
   await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));

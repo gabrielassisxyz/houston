@@ -45,10 +45,10 @@ try {
       });
     }
     const found = beads.find((item) => path.endsWith(`/beads/${item.id}`));
-    if (!found) if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
+    if (found) return route.fulfill({ json: found });
+    if (new URL(route.request().url()).pathname.endsWith("/order") || new URL(route.request().url()).pathname.endsWith("/orders")) return route.fulfill({ json: { orders: {} } });
     if (new URL(route.request().url()).pathname.endsWith("/activity")) return route.fulfill({ json: { items: [] } });
     return failUnknown(route);
-    return route.fulfill({ json: found });
   });
   await page.route("**/api/capabilities", (route) => route.fulfill({ json: capabilitiesBody() }));
   await page.route("**/api/work/snapshot", (route) => route.fulfill({ json: snapshotBody() }));
