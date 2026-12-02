@@ -30,7 +30,7 @@ export type Sprint = {
   name: string;
   start: string;
   end: string;
-  capacity: number;
+  capacity: number | null;
   state: SprintState;
   createdAt: string;
   startedAt: string | null;
@@ -97,7 +97,8 @@ const dateSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, "must be a date written YYYY-MM-DD")
   .refine(isRealDate, "must be a real calendar date");
 const nameSchema = z.string().trim().min(1).max(80);
-const capacitySchema = z.number().int().min(0).max(9999);
+const capacityNumberSchema = z.number().int().min(0).max(9999);
+const capacitySchema = capacityNumberSchema.nullable();
 
 export const sizeSchema = z.enum(["S", "M", "L", "XL"]);
 
@@ -136,13 +137,15 @@ export const sprintSchema = z.object({
   pending: z.array(beadRefSchema),
 });
 
-export const sprintsFileSchema = z.object({
-  version: z.literal(1),
-  sprints: z.array(sprintSchema),
-});
+const sprintV1Schema = sprintSchema.extend({ capacity: capacityNumberSchema });
+
+export const sprintsFileSchema = z.discriminatedUnion("version", [
+  z.object({ version: z.literal(1), sprints: z.array(sprintV1Schema) }),
+  z.object({ version: z.literal(2), sprints: z.array(sprintSchema) }),
+]);
 
 export const createSprintSchema = z
-  .strictObject({ name: nameSchema, start: dateSchema, end: dateSchema, capacity: capacitySchema })
+  .strictObject({ name: nameSchema, start: dateSchema, end: dateSchema, capacity: capacitySchema.default(null) })
   .superRefine((value, ctx) => {
     if (value.end < value.start) {
       ctx.addIssue({ code: "custom", path: ["end"], message: "must be on or after start" });

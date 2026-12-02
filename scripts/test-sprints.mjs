@@ -11,17 +11,86 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
+const { z } = require('zod');
 const loaded = {};
-function load(name) {
-  if (loaded[name]) return loaded[name];
+function load(name, fsOverride = null) {
+  if (!fsOverride && loaded[name]) return loaded[name];
   const exports = {};
   const code = ts.transpileModule(fs.readFileSync(new URL(`../lib/${name}.ts`, import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText;
-  const req = (id) => (id === './sprint-model' ? load('sprint-model') : id === 'server-only' ? {} : require(id));
+  const req = (id) => {
+    if (id === './sprint-model') return load('sprint-model');
+    if (id === 'server-only') return {};
+    if (fsOverride && (id === 'node:fs' || id === 'fs')) return fsOverride;
+    return require(id);
+  };
   vm.runInNewContext(code, { exports, require: req, structuredClone, Date, process }, { filename: name });
-  return (loaded[name] = exports);
+  if (!fsOverride) loaded[name] = exports;
+  return exports;
 }
+
+// Pinned copy of the version-1 reader as it existed on `main` before version 2.
+// Kept self-contained here so it never changes alongside lib/sprint-model.ts or lib/sprints.ts.
+const pinnedV1Reader = (() => {
+  function isRealDate(value) {
+    const [y, m, d] = value.split('-').map(Number);
+    const date = new Date(Date.UTC(y, m - 1, d));
+    return date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  }
+  const dateSchema = z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'must be a date written YYYY-MM-DD')
+    .refine(isRealDate, 'must be a real calendar date');
+  const nameSchema = z.string().trim().min(1).max(80);
+  const capacitySchema = z.number().int().min(0).max(9999);
+  const sizeSchema = z.enum(['S', 'M', 'L', 'XL']);
+  const beadRefSchema = z.object({
+    projectId: z.string(),
+    projectName: z.string(),
+    id: z.string(),
+    title: z.string(),
+    size: sizeSchema.nullable(),
+    points: z.number(),
+  });
+  const sprintSummarySchema = z.object({
+    plannedCount: z.number(),
+    plannedPoints: z.number(),
+    done: z.array(beadRefSchema),
+    spillover: z.array(beadRefSchema),
+    added: z.array(beadRefSchema),
+    removed: z.array(beadRefSchema),
+    unreadable: z.array(z.string()),
+  });
+  const sprintSchema = z.object({
+    id: dateSchema,
+    name: nameSchema,
+    start: dateSchema,
+    end: dateSchema,
+    capacity: capacitySchema,
+    state: z.enum(['planned', 'active', 'closing', 'closed']),
+    createdAt: z.string(),
+    startedAt: z.string().nullable(),
+    closedAt: z.string().nullable(),
+    planned: z.array(beadRefSchema).nullable(),
+    unreadableAtStart: z.array(z.string()),
+    summary: sprintSummarySchema.nullable(),
+    pending: z.array(beadRefSchema),
+  });
+  const fileSchema = z.object({
+    version: z.literal(1),
+    sprints: z.array(sprintSchema),
+  });
+  return function readV1(filePath) {
+    const text = fs.readFileSync(filePath, 'utf8');
+    try {
+      return fileSchema.parse(JSON.parse(text)).sprints;
+    } catch (e) {
+      const why = e instanceof z.ZodError ? 'it does not match the expected shape' : 'it is not valid JSON';
+      throw new Error(`The sprints file ${filePath} is damaged: ${why}. Fix or remove it by hand.`);
+    }
+  };
+})();
 // Values built inside the vm context carry its prototypes; compare them as plain data.
 const plain = (v) => JSON.parse(JSON.stringify(v));
 const rejects = async (promise, check) => {
@@ -51,6 +120,9 @@ assert.equal(model.createSprintSchema.safeParse(good).success, true);
 assert.equal(model.createSprintSchema.parse({ ...good, name: '  padded  ' }).name, 'padded', 'the name is trimmed');
 assert.equal(model.createSprintSchema.safeParse({ ...good, end: good.start }).success, true, 'a one-day sprint is allowed');
 assert.equal(model.createSprintSchema.safeParse({ ...good, capacity: 0 }).success, true);
+assert.equal(model.createSprintSchema.safeParse({ ...good, capacity: null }).success, true, 'null capacity is allowed');
+assert.equal(model.createSprintSchema.parse({ ...good, capacity: null }).capacity, null);
+assert.equal(model.createSprintSchema.parse({ name: good.name, start: good.start, end: good.end }).capacity, null, 'omitted capacity defaults to null');
 assert.equal(model.createSprintSchema.safeParse({ ...good, capacity: 9999 }).success, true);
 const bad = (patch, field) => {
   const res = model.createSprintSchema.safeParse({ ...good, ...patch });
@@ -68,6 +140,8 @@ bad({ end: '2026-11-22' }, 'end');
 bad({ capacity: -1 }, 'capacity');
 bad({ capacity: 1.5 }, 'capacity');
 bad({ capacity: 10000 }, 'capacity');
+bad({ capacity: Number.NaN }, 'capacity');
+bad({ capacity: '10' }, 'capacity');
 bad({ extra: 1 }, '');
 assert.equal(model.createSprintSchema.safeParse({ ...good, name: 'x'.repeat(80) }).success, true);
 assert.equal(model.patchSprintSchema.safeParse({}).success, false, 'a patch needs a key');
@@ -75,6 +149,8 @@ for (const body of [{ start: '2026-11-24' }, { id: 'x' }, { state: 'closed' }, {
   assert.equal(model.patchSprintSchema.safeParse(body).success, false, JSON.stringify(body));
 }
 assert.equal(model.patchSprintSchema.safeParse({ capacity: 3 }).success, true);
+assert.equal(model.patchSprintSchema.safeParse({ capacity: 0 }).success, true);
+assert.equal(model.patchSprintSchema.safeParse({ capacity: null }).success, true);
 
 // ---------------------------------------------------------------- pure half: the store
 const { createSprintStore, SprintError } = load('sprints');
@@ -95,9 +171,10 @@ try {
   assert.deepEqual(plain(await store.get(made.id)), plain(made));
   assert.deepEqual(plain(await store.list()), [plain(made)]);
   const onDisk = JSON.parse(fs.readFileSync(file, 'utf8'));
-  assert.equal(onDisk.version, 1);
+  assert.equal(onDisk.version, 2);
   assert.equal(onDisk.sprints.length, 1);
-  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['sprints.json'], 'no temp file is left behind');
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), ['sprints.json'], 'no temp file and no backup for a missing file');
+  assert.throws(() => pinnedV1Reader(file), (e) => e.message.includes(file), 'pinned v1 reader refuses a version-2 file by name');
 
   await rejects(store.create(good), (e) => assert.equal(e.code, 'sprint_exists'));
   assert.equal((await store.list()).length, 1, 'a refused create writes nothing');
@@ -154,7 +231,17 @@ try {
   assert.equal((await busy.list()).length, 21, 'the queue survives a refused step');
 
   // A damaged file is reported by path and left alone, whichever call finds it.
-  for (const content of ['{not json', '{"version":1,"sprints":[{"id":1}]}', '{"version":2,"sprints":[]}']) {
+  const v1NullSprint = {
+    id: '2026-11-23', name: 'Bad v1', start: '2026-11-23', end: '2026-12-06', capacity: null,
+    state: 'planned', createdAt: '2026-11-01T00:00:00.000Z', startedAt: null, closedAt: null,
+    planned: null, unreadableAtStart: [], summary: null, pending: [],
+  };
+  for (const content of [
+    '{not json',
+    '{"version":1,"sprints":[{"id":1}]}',
+    '{"version":3,"sprints":[]}',
+    JSON.stringify({ version: 1, sprints: [v1NullSprint] }),
+  ]) {
     const damaged = path.join(tmpDir(), 'sprints.json');
     fs.writeFileSync(damaged, content);
     const broken = createSprintStore(damaged);
@@ -175,6 +262,169 @@ try {
     }
     assert.equal(fs.readFileSync(damaged, 'utf8'), content, 'the damaged file is untouched');
     assert.deepEqual(fs.readdirSync(path.dirname(damaged)), ['sprints.json']);
+  }
+
+  // Version 1 -> Version 2 migration, backup, existing backup, v2 no-backup, failure injection, null & 0 capacities.
+  const makeRecord = (start, capacity) => ({
+    id: start, name: `Sprint ${start}`, start, end: start.replace(/-\d\d$/, '-28'), capacity,
+    state: 'planned', createdAt: '2026-11-01T00:00:00.000Z', startedAt: null, closedAt: null,
+    planned: null, unreadableAtStart: [], summary: null, pending: [],
+  });
+
+  // 1. Version-1 file read, then first write produces version 2 and sprints.v1.json (byte for byte, mode 0600), once.
+  {
+    const prevUmask = process.umask(0o022);
+    try {
+      const v1Dir = tmpDir();
+      const v1File = path.join(v1Dir, 'sprints.json');
+      const backupFile = path.join(v1Dir, 'sprints.v1.json');
+      // Deliberately compact JSON with a trailing newline so byte-for-byte preservation is tested strictly.
+      const v1Raw = Buffer.from(
+        `${JSON.stringify({ version: 1, sprints: [makeRecord('2026-11-02', 20), makeRecord('2026-11-16', 0)] })}\n`,
+        'utf8',
+      );
+      fs.writeFileSync(v1File, v1Raw);
+      const v1Store = createSprintStore(v1File);
+
+      // Reading a version-1 file works and writes neither the file nor a backup.
+      const readBack = await v1Store.list();
+      assert.deepEqual(plain(readBack.map((s) => [s.id, s.capacity])), [['2026-11-02', 20], ['2026-11-16', 0]]);
+      assert.equal((await v1Store.get('2026-11-16')).capacity, 0, 'zero capacity is preserved on v1 read');
+      assert.deepEqual(fs.readFileSync(v1File), v1Raw, 'reading a v1 file leaves it untouched');
+      assert.deepEqual(fs.readdirSync(v1Dir), ['sprints.json'], 'reading a v1 file creates no backup');
+
+      // First write upgrades to version 2 and backs up the v1 bytes once with mode 0600.
+      const updated = await v1Store.patch('2026-11-02', { capacity: null });
+      assert.equal(updated.capacity, null);
+      const upgraded = JSON.parse(fs.readFileSync(v1File, 'utf8'));
+      assert.equal(upgraded.version, 2, 'first write produces a version-2 file');
+      assert.deepEqual(fs.readdirSync(v1Dir).sort(), ['sprints.json', 'sprints.v1.json']);
+      assert.deepEqual(fs.readFileSync(backupFile), v1Raw, 'sprints.v1.json is byte for byte the old file');
+      assert.equal(fs.statSync(backupFile).mode & 0o777, 0o600, 'sprints.v1.json has mode 0600');
+
+      // Pinned v1 reader refuses the version-2 file by name and accepts the backup.
+      assert.throws(
+        () => pinnedV1Reader(v1File),
+        (e) => e.message.includes(v1File),
+        'pinned old reader refuses the version-2 file by name',
+      );
+      const fromBackup = pinnedV1Reader(backupFile);
+      assert.deepEqual(fromBackup.map((s) => [s.id, s.capacity]), [['2026-11-02', 20], ['2026-11-16', 0]]);
+
+      // A second write leaves the backup untouched byte for byte.
+      await v1Store.create({ ...good, start: '2026-12-07', end: '2026-12-13', capacity: null });
+      assert.deepEqual(fs.readFileSync(backupFile), v1Raw, 'subsequent writes leave sprints.v1.json byte for byte');
+    } finally {
+      process.umask(prevUmask);
+    }
+  }
+
+  // 2. An existing backup is left byte for byte and the write goes on.
+  {
+    const exDir = tmpDir();
+    const exFile = path.join(exDir, 'sprints.json');
+    const exBackup = path.join(exDir, 'sprints.v1.json');
+    const sentinel = Buffer.from('{"sentinel":"keep-me","version":1,"sprints":[]}\n', 'utf8');
+    fs.writeFileSync(exBackup, sentinel, { mode: 0o600 });
+    fs.writeFileSync(exFile, JSON.stringify({ version: 1, sprints: [makeRecord('2026-11-02', 15)] }));
+    const exStore = createSprintStore(exFile);
+    await exStore.patch('2026-11-02', { capacity: null });
+    const after = JSON.parse(fs.readFileSync(exFile, 'utf8'));
+    assert.equal(after.version, 2, 'write goes on when a backup already exists');
+    assert.equal(after.sprints[0].capacity, null);
+    assert.deepEqual(fs.readFileSync(exBackup), sentinel, 'existing backup is left byte for byte');
+  }
+
+  // 3. Version-2 file with null and 0 capacities: read accurately, 0 stays 0, no backup made on write.
+  {
+    const v2Dir = tmpDir();
+    const v2File = path.join(v2Dir, 'sprints.json');
+    fs.writeFileSync(
+      v2File,
+      JSON.stringify({ version: 2, sprints: [makeRecord('2026-11-02', null), makeRecord('2026-11-16', 0)] }, null, 2),
+    );
+    const v2Store = createSprintStore(v2File);
+    const listed = await v2Store.list();
+    assert.equal(listed[0].capacity, null, 'v2 null capacity is read as null');
+    assert.equal(listed[1].capacity, 0, 'v2 zero capacity is read as 0');
+    assert.throws(() => pinnedV1Reader(v2File), (e) => e.message.includes(v2File), 'pinned old reader refuses v2 file by name');
+
+    // Writes on an already-v2 file create no backup.
+    const toZero = await v2Store.patch('2026-11-02', { capacity: 0 });
+    assert.equal(toZero.capacity, 0);
+    const toNull = await v2Store.patch('2026-11-16', { capacity: null });
+    assert.equal(toNull.capacity, null);
+    const createdNull = await v2Store.create({ ...good, start: '2026-12-07', end: '2026-12-13', capacity: null });
+    assert.equal(createdNull.capacity, null);
+    const createdZero = await v2Store.create({ ...good, start: '2026-12-14', end: '2026-12-20', capacity: 0 });
+    assert.equal(createdZero.capacity, 0, 'creating with capacity 0 keeps 0 instead of null');
+    assert.equal((await v2Store.get('2026-12-14')).capacity, 0);
+    assert.deepEqual(fs.readdirSync(v2Dir), ['sprints.json'], 'no backup is made for a file already at version 2');
+  }
+
+  // 4. Failure injected before the rename leaves the version-1 file byte for byte.
+  {
+    const failDir = tmpDir();
+    const failFile = path.join(failDir, 'sprints.json');
+    const failBackup = path.join(failDir, 'sprints.v1.json');
+    const v1Raw = Buffer.from(`${JSON.stringify({ version: 1, sprints: [makeRecord('2026-11-02', 25)] })}\n`, 'utf8');
+    fs.writeFileSync(failFile, v1Raw);
+
+    let backupExistedBeforeRename = false;
+    const realFs = require('node:fs');
+    const failingRenameStore = load('sprints', {
+      ...realFs,
+      renameSync: () => {
+        backupExistedBeforeRename = realFs.existsSync(failBackup);
+        throw new Error('injected rename failure');
+      },
+    }).createSprintStore(failFile);
+
+    await rejects(failingRenameStore.patch('2026-11-02', { capacity: null }), (e) => {
+      assert.equal(e.message, 'injected rename failure');
+    });
+    assert.equal(backupExistedBeforeRename, true, 'backup is written before the version-2 file is renamed into place');
+    assert.deepEqual(fs.readFileSync(failFile), v1Raw, 'failure before rename leaves the version-1 file byte for byte');
+    assert.deepEqual(fs.readFileSync(failBackup), v1Raw, 'the backup written before rename matches the v1 file');
+    assert.deepEqual(fs.readdirSync(failDir).sort(), ['sprints.json', 'sprints.v1.json'], 'temp file is cleaned up on rename failure');
+  }
+  {
+    // Failure while creating the backup itself aborts before rename and leaves v1 byte for byte.
+    const failDir = tmpDir();
+    const failFile = path.join(failDir, 'sprints.json');
+    const failBackup = path.join(failDir, 'sprints.v1.json');
+    const v1Raw = Buffer.from(`${JSON.stringify({ version: 1, sprints: [makeRecord('2026-11-02', 25)] })}\n`, 'utf8');
+    fs.writeFileSync(failFile, v1Raw);
+
+    let renameCalled = false;
+    const realFs = require('node:fs');
+    const failingBackupStore = load('sprints', {
+      ...realFs,
+      writeFileSync: (target, data, opts) => {
+        if (target === failBackup) {
+          // The disk fills part way through: the file exists, holding the first bytes only.
+          realFs.writeFileSync(target, data.subarray(0, 10), opts);
+          const err = new Error('injected backup failure');
+          err.code = 'ENOSPC';
+          throw err;
+        }
+        return realFs.writeFileSync(target, data, opts);
+      },
+      renameSync: (...args) => {
+        renameCalled = true;
+        return realFs.renameSync(...args);
+      },
+    }).createSprintStore(failFile);
+
+    await rejects(failingBackupStore.patch('2026-11-02', { capacity: null }), (e) => {
+      assert.equal(e.message, 'injected backup failure');
+    });
+    assert.equal(renameCalled, false, 'rename is not called when backup creation fails');
+    assert.deepEqual(fs.readFileSync(failFile), v1Raw, 'version-1 file is untouched when backup fails');
+    assert.deepEqual(fs.readdirSync(failDir), ['sprints.json'], 'temp file and partial backup are removed when backup fails');
+    // The next write, with room on the disk, makes the backup whole.
+    await load('sprints').createSprintStore(failFile).patch('2026-11-02', { capacity: null });
+    assert.deepEqual(fs.readFileSync(failBackup), v1Raw, 'backup written after a failed attempt is the whole version-1 file');
   }
 } finally {
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
@@ -273,6 +523,51 @@ const serverStore = createSprintStore(serverFile);
   const gone = await call('GET', '/api/sprints');
   assert.deepEqual(gone.body.sprints.map((s) => s.start), ['2026-11-09'], 'delete removed the planned sprint');
 
+  // Optional capacity over HTTP: null and 0 create, patch, and persist as version 2.
+  const noLimit = await call('POST', '/api/sprints', { name: 'No limit', start: '2026-12-07', end: '2026-12-13', capacity: null });
+  assert.equal(noLimit.status, 201, JSON.stringify(noLimit.body));
+  assert.equal(noLimit.body.capacity, null);
+  const zeroLimit = await call('POST', '/api/sprints', { name: 'Zero limit', start: '2026-12-14', end: '2026-12-20', capacity: 0 });
+  assert.equal(zeroLimit.status, 201, JSON.stringify(zeroLimit.body));
+  assert.equal(zeroLimit.body.capacity, 0);
+  const cleared = await call('PATCH', '/api/sprints/2026-12-14', { capacity: null });
+  assert.equal(cleared.status, 200);
+  assert.equal(cleared.body.capacity, null);
+  const restoredZero = await call('PATCH', '/api/sprints/2026-12-14', { capacity: 0 });
+  assert.equal(restoredZero.status, 200);
+  assert.equal(restoredZero.body.capacity, 0);
+  const serverDisk = JSON.parse(fs.readFileSync(serverFile, 'utf8'));
+  assert.equal(serverDisk.version, 2, 'server writes version 2');
+  const serverBackup = path.join(path.dirname(serverFile), 'sprints.v1.json');
+  assert.equal(fs.existsSync(serverBackup), false, 'starting from a missing file leaves no v1 backup');
+
+  // Version-1 file upgraded via the HTTP route produces version 2 and sprints.v1.json (0600).
+  const v1ServerRaw = Buffer.from(
+    `${JSON.stringify({
+      version: 1,
+      sprints: [{
+        id: '2026-11-02', name: 'Legacy', start: '2026-11-02', end: '2026-11-08', capacity: 10,
+        state: 'planned', createdAt: '2026-11-01T00:00:00.000Z', startedAt: null, closedAt: null,
+        planned: null, unreadableAtStart: [], summary: null, pending: [],
+      }],
+    })}\n`,
+    'utf8',
+  );
+  fs.writeFileSync(serverFile, v1ServerRaw);
+  const v1Get = await call('GET', '/api/sprints/2026-11-02');
+  assert.equal(v1Get.status, 200);
+  assert.equal(v1Get.body.capacity, 10);
+  assert.equal(fs.existsSync(serverBackup), false, 'GET on a v1 file creates no backup');
+  const v1Patch = await call('PATCH', '/api/sprints/2026-11-02', { capacity: null });
+  assert.equal(v1Patch.status, 200);
+  assert.equal(v1Patch.body.capacity, null);
+  assert.equal(JSON.parse(fs.readFileSync(serverFile, 'utf8')).version, 2);
+  assert.deepEqual(fs.readFileSync(serverBackup), v1ServerRaw, 'HTTP upgrade backs up v1 byte for byte');
+  assert.equal(fs.statSync(serverBackup).mode & 0o777, 0o600, 'HTTP upgrade backup has mode 0600');
+  assert.throws(() => pinnedV1Reader(serverFile), (e) => e.message.includes(serverFile));
+  assert.equal(pinnedV1Reader(serverBackup)[0].capacity, 10);
+  fs.rmSync(serverBackup, { force: true });
+
   // A damaged file is a 500 that names the file, on every route, and is not rewritten.
   fs.writeFileSync(serverFile, '{not json');
   for (const [method, url, body] of [
@@ -286,5 +581,107 @@ const serverStore = createSprintStore(serverFile);
   }
   assert.equal(fs.readFileSync(serverFile, 'utf8'), '{not json');
   fs.rmSync(serverFile);
+
+  // UI verification against the real server for the four components with null and 0 capacities.
+  // Uses a throwaway br tracker under os.tmpdir() so every route answers natively with no mocks.
+  const { chromium } = await import('playwright');
+  const BR = process.env.BR_BIN || 'br';
+  const brDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sprints-ui-'));
+  const br = (args) => execFileSync(BR, args, { cwd: brDir, encoding: 'utf8' });
+  let projectId;
+  const browser = await chromium.launch();
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: brDir });
+    br(['init', '--prefix', 'sp']);
+    const nullStart = '2031-04-07';
+    const zeroStart = '2031-04-14';
+    const bNull = JSON.parse(br(['create', 'Null cap bead', '--json'])).id;
+    br(['label', 'add', bNull, `sprint:${nullStart}`]);
+    br(['label', 'add', bNull, 'size:L']);
+    const bZero = JSON.parse(br(['create', 'Zero cap bead', '--json'])).id;
+    br(['label', 'add', bZero, `sprint:${zeroStart}`]);
+    br(['label', 'add', bZero, 'size:L']);
+
+    const added = await call('POST', '/api/projects', { path: brDir });
+    assert.equal(added.status, 201, JSON.stringify(added.body));
+    projectId = added.body.id;
+
+    assert.equal((await call('POST', '/api/sprints', { name: 'Unlimited', start: nullStart, end: '2031-04-13', capacity: null })).status, 201);
+    assert.equal((await call('POST', '/api/sprints', { name: 'Zero cap', start: zeroStart, end: '2031-04-20', capacity: 0 })).status, 201);
+
+    const context = await browser.newContext({ viewport: { width: 1300, height: 900 } });
+    const page = await context.newPage();
+    page.setDefaultTimeout(15_000);
+
+    // 1. SprintsShell (/sprints): null shows points without denominator or bar; 0 keeps 3 / 0 points and bar.
+    await page.goto(`${base}/sprints`);
+    const nullRow = page.locator(`[data-sprint-id="${nullStart}"]`);
+    const zeroRow = page.locator(`[data-sprint-id="${zeroStart}"]`);
+    await nullRow.getByText('3 points').waitFor();
+    await zeroRow.getByText('3 / 0 points').waitFor();
+    const nullRowText = await nullRow.innerText();
+    assert.ok(!nullRowText.includes('/'), `null capacity row has no denominator: ${nullRowText}`);
+    assert.ok(!nullRowText.includes('null'), `null capacity row never prints null: ${nullRowText}`);
+    assert.ok(!nullRowText.includes('over capacity'), `null capacity row is never over capacity: ${nullRowText}`);
+    assert.equal(await nullRow.locator('[class*="bg-[var(--surface-3)]"]').count(), 0, 'null capacity row has no bar');
+    assert.equal(await zeroRow.locator('[class*="bg-[var(--surface-3)]"]').count(), 1, 'zero capacity row keeps its bar');
+
+    // 2. SprintForm: editing a null-capacity sprint shows an empty input; clearing a numeric capacity saves null.
+    await page.getByRole('button', { name: 'Edit Unlimited' }).click();
+    const dlg = page.getByRole('dialog');
+    await dlg.waitFor();
+    assert.equal(await dlg.getByLabel('Capacity').inputValue(), '', 'null capacity opens as empty input, not "null"');
+    await dlg.getByRole('button', { name: 'Cancel' }).click();
+    await dlg.waitFor({ state: 'hidden' });
+
+    await page.getByRole('button', { name: 'Edit Zero cap' }).click();
+    await dlg.waitFor();
+    assert.equal(await dlg.getByLabel('Capacity').inputValue(), '0', 'zero capacity opens as "0"');
+    await dlg.getByLabel('Capacity').fill('');
+    await dlg.getByRole('button', { name: 'Save' }).click();
+    await dlg.waitFor({ state: 'hidden' });
+    assert.equal((await call('GET', `/api/sprints/${zeroStart}`)).body.capacity, null, 'clearing capacity saves null');
+    // Restore 0 for the remaining checks.
+    assert.equal((await call('PATCH', `/api/sprints/${zeroStart}`, { capacity: 0 })).status, 200);
+
+    // 3. CapacityBar (/sprints/<id>): null shows no denominator, no bar, never "over capacity"; 0 shows 3 / 0 and 3 over capacity.
+    await page.goto(`${base}/sprints/${nullStart}`);
+    const capBar = page.getByTestId('capacity-bar');
+    await capBar.getByText('3 points').waitFor();
+    const nullBarText = await capBar.innerText();
+    assert.ok(!nullBarText.includes('/'), `CapacityBar with null has no denominator: ${nullBarText}`);
+    assert.ok(!nullBarText.includes('null'), `CapacityBar with null never prints null: ${nullBarText}`);
+    assert.ok(!nullBarText.includes('over capacity'), `CapacityBar with null is never over capacity: ${nullBarText}`);
+    assert.equal(await capBar.locator('[class*="bg-[var(--surface-3)]"]').count(), 0, 'CapacityBar with null has no bar');
+
+    await page.goto(`${base}/sprints/${zeroStart}`);
+    await capBar.getByText('3 / 0 points').waitFor();
+    assert.match(await capBar.innerText(), /3 over capacity/, 'CapacityBar with 0 stays a limit of zero');
+    assert.equal(await capBar.locator('[class*="bg-[var(--surface-3)]"]').count(), 1, 'CapacityBar with 0 keeps its bar');
+
+    // 4. SprintBoardBar (/all?label=sprint:<id>&done=all): null has no denominator; 0 shows 3 / 0 points.
+    await page.goto(`${base}/all?label=sprint%3A${nullStart}&done=all`);
+    await page.locator(`[data-keyboard-bead-id="${projectId}:${bNull}"]`).waitFor();
+    const boardBar = page.getByTestId('sprint-board-bar');
+    if ((await boardBar.count()) > 0) {
+      await boardBar.getByText('3 points').waitFor();
+      const boardText = await boardBar.innerText();
+      assert.ok(!boardText.includes('/'), `SprintBoardBar with null has no denominator: ${boardText}`);
+      assert.ok(!boardText.includes('null'), `SprintBoardBar with null never prints null: ${boardText}`);
+      assert.ok(!boardText.includes('over capacity'), `SprintBoardBar with null is never over capacity: ${boardText}`);
+
+      await page.goto(`${base}/all?label=sprint%3A${zeroStart}&done=all`);
+      await page.locator(`[data-keyboard-bead-id="${projectId}:${bZero}"]`).waitFor();
+      await boardBar.getByText('3 / 0 points').waitFor();
+    }
+
+    await context.close();
+  } finally {
+    await browser.close();
+    if (projectId) await call('DELETE', `/api/projects/${projectId}`).catch(() => {});
+    fs.rmSync(serverFile, { force: true });
+    fs.rmSync(path.join(path.dirname(serverFile), 'sprints.v1.json'), { force: true });
+    fs.rmSync(brDir, { recursive: true, force: true });
+  }
 }
-console.log('PASS (server): create, list order, conflicts, validation, 404s, closed sprint, read-only guard, damaged file');
+console.log('PASS (server): create, list order, conflicts, validation, 404s, closed sprint, read-only guard, optional capacity, v1 upgrade, damaged file, null-capacity UI');

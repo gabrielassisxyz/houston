@@ -38,7 +38,8 @@ function Bar({ sprintId }: { sprintId: string }) {
         {sprint.state}
       </span>
       <span className="font-mono text-[11px] text-[var(--text-2)]">
-        {loading ? "…" : committed} / {sprint.capacity} points
+        {loading ? "…" : committed}
+        {sprint.capacity !== null ? ` / ${sprint.capacity}` : ""} points
       </span>
       <span className="flex-1" />
       <Link href={`/sprints/${encodeURIComponent(sprint.id)}`} className={control}>
