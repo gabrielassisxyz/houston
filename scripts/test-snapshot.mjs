@@ -263,8 +263,11 @@ function pureCases() {
 
   // Sources a ticket lookup never depends on.
   {
-    const withoutUnread = variant((s) => delete s.observability_logs);
-    assert.deepEqual(snapshot, withoutUnread, 'a malformed envelope in a source this phase does not read changes nothing');
+    const withUnknown = variant((s, doc) => {
+      doc.future_top_level_block = { version: 99 };
+      s.another_unknown_source = 'ignored';
+    });
+    assert.deepEqual(snapshot, withUnknown, 'unknown top-level and source keys change nothing');
     const brokenPipeline = variant((s) => {
       s.pipeline = { status: 'bogus' };
     });
@@ -578,12 +581,36 @@ function pureCases() {
         if (source && typeof source === 'object' && 'last_attempt_at' in source) {
           source.last_attempt_at = null;
           source.last_success_at = null;
+          source.source_url = null;
         }
       }
       s.work_tracker_stories.records[0].sprint = null;
+      s.work_tracker_stories.records[0].quality = null;
+      s.work_tracker_stories.records[0].type = null;
+      s.incidents.records[0].priority = null;
+      s.incidents.records[0].type = null;
+      s.incidents.records[0].service = null;
+      s.incidents.records[0].assignee = null;
+      s.incidents.records[0].opened_at = null;
+      s.incidents.records[0].updated_at = null;
+      s.incidents.records[0].detail = null;
+      s.changes.records[0].window_start = null;
+      s.changes.records[0].window_end = null;
+      s.changes.records[0].type = null;
+      s.ritms.records[0].catalog_item = null;
+      s.approvals.records[0].reference = null;
+      s.approvals.records[0].priority = null;
+      s.approvals.records[0].assignee = null;
+      s.approvals.records[0].opened_at = null;
+      s.approvals.records[0].updated_at = null;
       s.pipeline.records[0].changes = null;
       s.pipeline.records[0].existing_prs = null;
+      s.pipeline.records[0].annotations_complete = null;
+      s.pipeline.records[0].gates = null;
+      s.pipeline.records[0].scheduled_for = null;
+      s.pipeline.records[0].known_warning = null;
       s.pipeline.records[2].author = null;
+      s.pipeline.records[2].created_at = null;
       s.pipeline.records[4].run_id = null;
     });
     assert.equal(allNulls.generated_at, undefined, 'all-nulls: generated_at reads as absent');
@@ -594,11 +621,19 @@ function pureCases() {
       assert.equal(allNulls.tickets[key].envelope.last_success_at, null, `all-nulls: ${key} last_success_at is null`);
     }
     assert.equal(allNulls.tickets.work_tracker_stories.records[0].sprint, undefined, 'all-nulls: story sprint is absent');
+    assert.ok(!('source_url' in allNulls.tickets.incidents.envelope), 'all-nulls: source_url null reads as absent');
+    assert.equal(allNulls.tickets.incidents.records[0].priority, undefined, 'all-nulls: incident priority is absent');
+    assert.ok(!('detail' in allNulls.tickets.incidents.records[0]), 'all-nulls: incident detail null is omitted');
+    assert.equal(allNulls.tickets.changes.records[0].window_start, undefined, 'all-nulls: change window_start is absent');
+    assert.equal(allNulls.tickets.ritms.records[0].catalog_item, undefined, 'all-nulls: ritm catalog_item is absent');
     assert.equal(allNulls.approvals.dropped, 0, 'all-nulls: approvals drops nothing');
+    assert.equal(allNulls.approvals.records[0].reference, undefined, 'all-nulls: approval reference is absent');
     assert.equal(allNulls.pipeline.dropped, 0, 'all-nulls: pipeline drops nothing');
     assert.equal(allNulls.pipeline.records[0].changes, undefined, 'all-nulls: run changes is absent');
     assert.equal(allNulls.pipeline.records[0].existing_prs, undefined, 'all-nulls: run existing_prs is absent');
+    assert.equal(allNulls.pipeline.records[0].annotations_complete, undefined, 'all-nulls: run annotations_complete is absent');
     assert.equal(allNulls.pipeline.records[2].author, undefined, 'all-nulls: pr author is absent');
+    assert.equal(allNulls.pipeline.records[2].created_at, undefined, 'all-nulls: pr created_at is absent');
     assert.equal(allNulls.pipeline.records[4].run_id, undefined, 'all-nulls: issue run_id is absent');
   }
 
@@ -722,6 +757,427 @@ function pureCases() {
     });
     assert.equal(withExtras.ok, true, 'extra unknown top-level and source keys parse');
     assert.deepEqual(withExtras.snapshot, current.snapshot, 'unknown top-level and source keys change nothing');
+  }
+
+  // The contract's new fields on the sample day: display fields, pipeline fields,
+  // incident detail, daily load, observability, series and comparison.
+  {
+    const full = format.parseSnapshot(fullFixtureText);
+    assert.equal(full.ok, true, 'full fixture parses');
+    const snap = full.snapshot;
+    assert.equal(snap.generated_at, '2026-11-19T09:11:00-03:00', 'full: generated_at is kept');
+    assert.equal(snap.tickets.incidents.records[0].type, 'business', 'full: incident type is kept');
+    assert.equal(snap.tickets.incidents.records[0].service, 'service-a', 'full: incident service is kept');
+    assert.equal(snap.tickets.incidents.records[0].assignee, 'Example assignee', 'full: incident assignee is kept');
+    assert.equal(snap.tickets.changes.records[0].window_start, '20/11/2026 09:00:00', 'full: change window_start is kept');
+    assert.equal(snap.tickets.changes.records[0].window_end, '20/11/2026 11:00:00', 'full: change window_end is kept');
+    assert.equal(snap.tickets.work_tracker_stories.records[0].quality, '85%', 'full: story quality is kept as the string it is');
+    assert.equal(snap.tickets.ritms.records[0].catalog_item, 'Example catalog item', 'full: ritm catalog_item is kept');
+    assert.equal(snap.approvals.records[0].reference, 'CHG00000001', 'full: approval reference is kept');
+    assert.equal(snap.approvals.records[0].priority, '3 - Moderate', 'full: approval priority is kept');
+    const run = snap.pipeline.records.find((r) => r.key === 'run:org/repo-a:101');
+    assert.equal(run.annotations_complete, true, 'full: run annotations_complete is kept');
+    assert.deepEqual(run.gates, ['approval-a'], 'full: run gates are kept');
+    assert.deepEqual(run.scheduled_for, ['20/11/2026 09:00'], 'full: run scheduled_for is kept');
+    assert.equal(run.known_warning, false, 'full: run known_warning is kept');
+    const pr = snap.pipeline.records.find((r) => r.key === 'pr:org/repo-a:201');
+    assert.equal(pr.author, 'human', 'full: pr author is kept');
+    assert.equal(pr.created_at, '2026-11-19T07:30:00-03:00', 'full: pr created_at is kept as an instant');
+    const budget = snap.pipeline.records.find((r) => r.key === 'issue:budget');
+    assert.equal(budget.used, 95, 'full: budget used is kept');
+    const detail = snap.tickets.incidents.records[0].detail;
+    assert.equal(detail.description, 'Synthetic incident description.', 'full: detail description is kept');
+    assert.equal(detail.attributes.length, 1, 'full: detail attributes are kept');
+    assert.equal(detail.notes.length, 2, 'full: detail notes are kept');
+    assert.equal(detail.tasks.length, 1, 'full: detail tasks are kept');
+    assert.equal(detail.attachments.length, 1, 'full: detail attachments are kept');
+    assert.equal(detail.transcript, 'Synthetic transcript text.', 'full: detail transcript is kept');
+    assert.ok(!('truncated' in detail), 'full: detail without cuts has no truncated');
+    assert.ok(!('transcriptTruncated' in detail), 'full: detail without cuts has no transcriptTruncated');
+    assert.equal(snap.daily_load.summary.day_status, 'ok', 'full: daily_load summary is kept');
+    assert.equal(snap.daily_load.days.length, 2, 'full: daily_load days are kept');
+    assert.equal(snap.daily_load.dispatch_expected, true, 'full: daily_load dispatch_expected is kept');
+    assert.equal(snap.observability_logs.records[0].errors_last_hour, 12, 'full: logs record is kept');
+    assert.equal(snap.observability_apm.records[0].status, 'ok', 'full: apm record is kept');
+    assert.equal(snap.observability_apm.records[0].error_rate, 0.004, 'full: apm error_rate is kept');
+    assert.equal(snap.observability_monitors.records[0].monitors.length, 2, 'full: monitors are kept');
+    assert.equal(snap.series.records[0].service, 'service-a', 'full: series service is kept');
+    assert.equal(snap.series.interval_minutes, 30, 'full: series interval is kept');
+    assert.equal(snap.series.end_at, '2026-11-19T09:00:00-03:00', 'full: series end_at is kept');
+    assert.ok(snap.comparison, 'full: comparison is kept');
+    assert.equal(snap.comparison.reference, 'yesterday', 'full: comparison reference is kept');
+    assert.equal(snap.tickets.incidents.envelope.source_url, 'https://example.com/incident_list.do?sysparm_query=scope-a', 'full: source_url is kept as the text it is');
+  }
+
+  // One case per source per data state: sample day, confirmed empty, partial,
+  // session expired and not collected.
+  {
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const readFull = (edit) => {
+      const doc = fullDoc();
+      if (edit) edit(doc.sources, doc);
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, 'full variant reads');
+      return result.snapshot;
+    };
+    const checkState = (source, { status, records, dropped, completeExpected }) => {
+      assert.equal(source.effectiveStatus, status, `${source.key} effective status`);
+      assert.equal(source.effectiveComplete, completeExpected, `${source.key} effective complete`);
+      assert.equal(source.records.length, records, `${source.key} records`);
+      assert.equal(source.dropped, dropped, `${source.key} dropped`);
+    };
+    // Confirmed empty: ok and complete with no records.
+    {
+      const snap = readFull((s) => {
+        for (const key of [...TICKETS, 'approvals', 'pipeline']) s[key].records = [];
+        s.observability_logs.records = [];
+        s.observability_apm.records = [];
+        s.observability_monitors.records = [];
+        s.series.records = [];
+        s.daily_load.days = [];
+      });
+      for (const key of TICKETS) checkState(snap.tickets[key], { status: 'ok', records: 0, dropped: 0, completeExpected: true });
+      checkState(snap.approvals, { status: 'ok', records: 0, dropped: 0, completeExpected: true });
+      checkState(snap.pipeline, { status: 'ok', records: 0, dropped: 0, completeExpected: true });
+      checkState(snap.observability_logs, { status: 'ok', records: 0, dropped: 0, completeExpected: true });
+      checkState(snap.series, { status: 'ok', records: 0, dropped: 0, completeExpected: true });
+      assert.deepEqual(snap.daily_load.freshness, { state: 'confirmed' }, 'daily_load confirmed empty is confirmed');
+    }
+    // Partial: the envelope says partial.
+    for (const name of ['incidents', 'daily_load', 'observability_logs', 'observability_apm', 'observability_monitors', 'series']) {
+      const snap = readFull((s) => Object.assign(s[name], { status: 'partial', complete: false }));
+      const source = name === 'incidents' ? snap.tickets[name] : snap[name];
+      assert.equal(source.effectiveStatus, 'partial', `${name} partial envelope reads partial`);
+      assert.equal(source.effectiveComplete, false, `${name} partial envelope is not complete`);
+    }
+    // Session expired.
+    for (const name of ['changes', 'approvals', 'pipeline', 'daily_load', 'observability_logs', 'series']) {
+      const snap = readFull((s) => Object.assign(s[name], { status: 'auth_expired', complete: false }));
+      const source = snap.tickets[name] ?? snap[name];
+      assert.equal((source ?? snap[name]).effectiveStatus, 'auth_expired', `${name} auth_expired reads auth_expired`);
+    }
+    // Not collected.
+    for (const name of ['ritms', 'daily_load', 'observability_apm', 'series']) {
+      const snap = readFull((s) => delete s[name]);
+      const source = snap.tickets[name] ?? snap[name];
+      assert.equal(source.effectiveStatus, 'not_collected', `${name} missing reads not_collected`);
+      assert.equal(source.records.length, 0, `${name} missing has no records`);
+    }
+  }
+
+  // Hostile values: HTML-shaped strings stay text; hostile links stay text (the route vets them).
+  {
+    const hostileTitle = '<img src=x onerror=alert(1)>';
+    const snap = variant((s) => {
+      s.incidents.records[0].title = hostileTitle;
+      s.incidents.records[0].link = 'javascript:alert(1)';
+      s.incidents.source_url = 'https://user:pass@example.com/incidents';
+    });
+    assert.equal(snap.tickets.incidents.records[0].title, hostileTitle, 'hostile HTML title is kept as text');
+    assert.equal(snap.tickets.incidents.records[0].link, 'javascript:alert(1)', 'hostile javascript: link is kept as text by the reader');
+    assert.equal(snap.tickets.incidents.envelope.source_url, 'https://user:pass@example.com/incidents', 'hostile source_url with credentials is kept as text by the reader');
+    const otherHost = variant((s) => {
+      s.changes.source_url = 'https://other.example.com/changes';
+    });
+    assert.equal(otherHost.tickets.changes.envelope.source_url, 'https://other.example.com/changes', 'source_url on another host is kept as text by the reader');
+    const malformed = variant((s) => {
+      s.ritms.source_url = 'not a url';
+      s.ritms.records[0].title = '<script>alert(1)</script>';
+    });
+    assert.equal(malformed.tickets.ritms.envelope.source_url, 'not a url', 'malformed source_url is kept as text by the reader');
+    assert.equal(malformed.tickets.ritms.records[0].title, '<script>alert(1)</script>', 'hostile script title is kept as text');
+    const invalidDate = variant((s, doc) => {
+      doc.generated_at = '2026-02-31T09:11:00-03:00';
+      s.changes.records[0].link = 'https://example.com:abc/change';
+    });
+    assert.equal(invalidDate.generated_at, undefined, 'invalid generated_at date reads as absent');
+    assert.equal(invalidDate.tickets.changes.records[0].link, 'https://example.com:abc/change', 'malformed link with a bad port is kept as text by the reader');
+  }
+
+  // A pipeline record with none of the new fields still reads.
+  {
+    const snap = variant((s) => {
+      s.pipeline.records.push({
+        key: 'run:org/repo-c:999',
+        kind: 'run',
+        repo: 'org/repo-c',
+        id: 999,
+        created_at: '2026-11-20T08:00:00Z',
+        status: 'waiting',
+        conclusion: null,
+        head: null,
+      });
+    });
+    const run = snap.pipeline.records.find((r) => r.key === 'run:org/repo-c:999');
+    assert.ok(run, 'pipeline run without new fields reads');
+    assert.equal(run.annotations_complete, undefined, 'missing annotations_complete reads as absent');
+    assert.ok(!('annotations_complete' in run), 'missing annotations_complete is omitted');
+    assert.equal(snap.pipeline.dropped, 0, 'a pipeline record with none of the new fields drops nothing');
+  }
+
+  // Transcript over 65,536 bytes: ASCII, multibyte, surrogate pair on the boundary.
+  {
+    const suffix = '… (truncado)';
+    const byteLength = (text) => new TextEncoder().encode(text).length;
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const withTranscript = (value) => {
+      const doc = fullDoc();
+      doc.sources.incidents.records[0].detail = { transcript: value };
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, 'transcript variant reads');
+      return result.snapshot.tickets.incidents.records[0].detail;
+    };
+    const ascii = 'a'.repeat(70000);
+    const cutAscii = withTranscript(ascii);
+    assert.equal(cutAscii.transcriptTruncated, true, 'ASCII transcript over the bound sets transcriptTruncated');
+    assert.ok(cutAscii.transcript.endsWith(suffix), 'ASCII transcript over the bound appends the suffix');
+    assert.ok(byteLength(cutAscii.transcript) <= 65536, 'ASCII transcript cut fits the bound');
+    const multibyte = 'é'.repeat(40000);
+    assert.ok(byteLength(multibyte) > 65536, 'precondition: multibyte transcript exceeds the bound');
+    const cutMulti = withTranscript(multibyte);
+    assert.equal(cutMulti.transcriptTruncated, true, 'multibyte transcript over the bound sets transcriptTruncated');
+    assert.ok(cutMulti.transcript.endsWith(suffix), 'multibyte transcript appends the suffix');
+    assert.ok(byteLength(cutMulti.transcript) <= 65536, 'multibyte transcript cut fits the bound');
+    const emoji = '😀'.repeat(20000);
+    assert.ok(byteLength(emoji) > 65536, 'precondition: surrogate-pair transcript exceeds the bound');
+    const cutEmoji = withTranscript(emoji);
+    assert.equal(cutEmoji.transcriptTruncated, true, 'surrogate-pair transcript sets transcriptTruncated');
+    assert.ok(cutEmoji.transcript.endsWith(suffix), 'surrogate-pair transcript appends the suffix');
+    assert.ok(byteLength(cutEmoji.transcript) <= 65536, 'surrogate-pair transcript cut fits the bound');
+    const body = cutEmoji.transcript.slice(0, -suffix.length);
+    assert.doesNotMatch(body, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, 'surrogate-pair cut keeps no lone high surrogate');
+    assert.doesNotMatch(body, /(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'surrogate-pair cut keeps no lone low surrogate');
+    const exact = 'b'.repeat(65536 - byteLength(suffix)) + suffix;
+    assert.ok(byteLength(exact) <= 65536, 'precondition: exact-bound transcript fits');
+    const kept = withTranscript('c'.repeat(100));
+    assert.ok(!('transcriptTruncated' in kept), 'short transcript has no transcriptTruncated');
+  }
+
+  // Detail bounds and per-entry tolerance.
+  {
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const readDetail = (detail) => {
+      const doc = fullDoc();
+      doc.sources.incidents.records[0].detail = detail;
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, 'detail variant reads');
+      return result.snapshot.tickets.incidents.records[0];
+    };
+    const pair = (n) => ({ label: `L${n}`, value: `V${n}` });
+    const many = (count, make) => Array.from({ length: count }, (_, i) => make(i));
+    const overPairs = readDetail({ attributes: many(101, pair) });
+    assert.equal(overPairs.detail.attributes.length, 100, 'attributes over 100 are cut to 100');
+    assert.deepEqual(overPairs.detail.truncated, ['attributes'], 'cut attributes are named in truncated');
+    const overNotes = readDetail({ notes: many(501, (i) => ({ author: `A${i}`, kind: 'work', hidden: false, at: '2026-11-19T08:40:00-03:00', body: `B${i}` })) });
+    assert.equal(overNotes.detail.notes.length, 500, 'notes over 500 are cut to 500');
+    assert.deepEqual(overNotes.detail.truncated, ['notes'], 'cut notes are named in truncated');
+    const overTasks = readDetail({
+      tasks: many(201, (i) => ({ key: `k${i}`, number: `N${i}`, title: `T${i}`, state: 'Open' })),
+    });
+    assert.equal(overTasks.detail.tasks.length, 200, 'tasks over 200 are cut to 200');
+    assert.deepEqual(overTasks.detail.truncated, ['tasks'], 'cut tasks are named in truncated');
+    const overAttachments = readDetail({ attachments: many(201, (i) => ({ name: `n${i}`, meta: `m${i}` })) });
+    assert.equal(overAttachments.detail.attachments.length, 200, 'attachments over 200 are cut to 200');
+    assert.deepEqual(overAttachments.detail.truncated, ['attachments'], 'cut attachments are named in truncated');
+    const malformed = readDetail({
+      description: 'kept',
+      attributes: [{ label: 'ok', value: 'v' }, { label: 7, value: 'bad' }, { value: 'missing label' }],
+      notes: [
+        { author: 'A', kind: 'work', hidden: false, at: '2026-11-19T08:40:00-03:00', body: 'kept' },
+        { author: 'B', kind: 'nope', hidden: false, at: '2026-11-19T08:40:00-03:00', body: 'bad kind' },
+        { author: 'C', kind: 'work', hidden: 'no', at: '2026-11-19T08:40:00-03:00', body: 'bad hidden' },
+      ],
+      tasks: [
+        { key: 'k1', number: 'N1', title: 'T1', state: 'Open' },
+        { number: 'N2', title: 'T2', state: 'Open' },
+      ],
+      attachments: [{ name: 'n', meta: 'm' }, { name: 5, meta: 'm' }],
+      transcript: { text: 'not a string' },
+    });
+    assert.equal(malformed.detail.description, 'kept', 'detail description is kept');
+    assert.equal(malformed.detail.attributes.length, 1, 'malformed pair entries drop the entry');
+    assert.equal(malformed.detail.notes.length, 1, 'malformed note entries drop the entry');
+    assert.equal(malformed.detail.tasks.length, 1, 'malformed task entries drop the entry');
+    assert.equal(malformed.detail.attachments.length, 1, 'malformed attachment entries drop the entry');
+    assert.ok(!('transcript' in malformed.detail), 'transcript object reads as absent');
+    assert.equal(malformed.detail && malformed.key !== undefined ? malformed.number : undefined, 'INC00000001', 'a malformed detail entry keeps the incident');
+    const longText = readDetail({ description: 'x'.repeat(20000) });
+    assert.ok(new TextEncoder().encode(longText.detail.description).length <= 16384, 'detail text over 16,384 bytes is cut');
+    assert.ok(longText.detail.description.endsWith('… (truncado)'), 'detail text cut appends the suffix');
+  }
+
+  // Comparison: mismatched snapshot_at ignored; two offsets of one instant agree.
+  {
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const readWithComparison = (edit) => {
+      const doc = fullDoc();
+      if (edit) edit(doc);
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, 'comparison variant reads');
+      return result.snapshot;
+    };
+    const same = readWithComparison();
+    assert.ok(same.comparison, 'sample day keeps its comparison');
+    const otherInstant = readWithComparison((doc) => {
+      doc.comparison.snapshot_at = '2026-11-19T09:12:00-03:00';
+    });
+    assert.equal(otherInstant.comparison, undefined, 'comparison with another instant than generated_at is ignored');
+    const otherOffset = readWithComparison((doc) => {
+      doc.comparison.snapshot_at = '2026-11-19T12:11:00Z';
+    });
+    assert.ok(otherOffset.comparison, 'two offsets of one instant agree');
+    assert.equal(otherOffset.comparison.snapshot_at, '2026-11-19T12:11:00Z', 'comparison keeps the offset it was written with');
+    const unknownKey = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.records.NOT_A_KEY = { kind: 'new', changed: [], chronic: false };
+    });
+    assert.ok(!('NOT_A_KEY' in unknownKey.comparison.sources.incidents.records), 'comparison entry whose key is not in the source records is ignored');
+    const unavailable = readWithComparison((doc) => {
+      doc.comparison.sources.incidents.available = false;
+    });
+    assert.ok(!('incidents' in unavailable.comparison.sources), 'comparison source with available false has no comparison');
+    const badReference = readWithComparison((doc) => {
+      doc.comparison.reference = 'tomorrow';
+    });
+    assert.equal(badReference.comparison, undefined, 'comparison with a reference outside yesterday/previous/null is ignored');
+  }
+
+  // Series: repeated service, bad metric, negative value, more than one day.
+  {
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const readSeries = (edit) => {
+      const doc = fullDoc();
+      edit(doc.sources.series);
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, 'series variant reads');
+      return result.snapshot.series;
+    };
+    const repeated = readSeries((series) => {
+      series.records.push({ service: 'service-a', metrics: { log_errors: [1] } });
+    });
+    assert.equal(repeated.records.length, 1, 'series repeated service keeps its first record');
+    assert.equal(repeated.dropped, 1, 'series repeated service drops the rest');
+    assert.equal(repeated.effectiveComplete, false, 'series repeated service makes the source incomplete');
+    const badMetric = readSeries((series) => {
+      series.records[0].metrics.log_errors = 'not a list';
+    });
+    assert.equal(badMetric.records[0].metrics.log_errors, undefined, 'series metric that is not a list of numbers or nulls is dropped');
+    assert.equal(badMetric.effectiveComplete, false, 'series dropped metric makes the source incomplete');
+    const negative = readSeries((series) => {
+      series.records[0].metrics.requests = [5, -1, 3];
+    });
+    assert.equal(negative.records[0].metrics.requests, undefined, 'series negative value drops its metric');
+    assert.equal(negative.effectiveComplete, false, 'series negative value makes the source incomplete');
+    const tooLong = readSeries((series) => {
+      series.interval_minutes = 60;
+      series.records[0].metrics.log_errors = Array.from({ length: 25 }, () => 1);
+    });
+    assert.equal(tooLong.records.length, 0, 'series with more than one day of buckets is dropped whole');
+    assert.equal(tooLong.effectiveComplete, false, 'series dropped whole is incomplete');
+    const overlongMetric = readSeries((series) => {
+      series.records[0].metrics.log_errors = Array.from({ length: 49 }, () => 1);
+    });
+    assert.equal(overlongMetric.records.length, 1, 'series metric longer than 48 is dropped, keeping the service');
+    assert.equal(overlongMetric.records[0].metrics.log_errors, undefined, 'overlong metric is absent');
+    assert.equal(overlongMetric.effectiveComplete, false, 'series overlong metric makes the source incomplete');
+    const badEnd = readSeries((series) => {
+      series.end_at = 'not an instant';
+    });
+    assert.equal(badEnd.records.length, 0, 'series with an end_at that is not an instant is dropped');
+  }
+
+  // Observability: wrong types drop the record; absent numbers stay (a dash on screen).
+  {
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const readObs = (name, edit) => {
+      const doc = fullDoc();
+      edit(doc.sources[name]);
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, `${name} variant reads`);
+      return result.snapshot[name];
+    };
+    const badLogs = readObs('observability_logs', (source) => {
+      source.records.push({ service: 'service-b', errors_last_hour: 'many' });
+    });
+    assert.equal(badLogs.dropped, 1, 'logs record with a field of the wrong type is dropped');
+    assert.equal(badLogs.effectiveComplete, false, 'logs dropped record makes its source incomplete');
+    const absentNumber = readObs('observability_logs', (source) => {
+      source.records.push({ service: 'service-b' });
+    });
+    assert.equal(absentNumber.dropped, 0, 'logs record with absent numbers drops nothing');
+    assert.equal(absentNumber.records.find((r) => r.service === 'service-b').errors_last_hour, undefined, 'logs absent number shows a dash');
+    const blankService = readObs('observability_logs', (source) => {
+      source.records.push({ service: '   ', errors_last_hour: 1, errors_d1: 1, errors_d7: 1 });
+    });
+    assert.equal(blankService.dropped, 1, 'logs record with a blank service is dropped');
+    const repeatedService = readObs('observability_logs', (source) => {
+      source.records.push({ service: 'service-a', errors_last_hour: 1, errors_d1: 1, errors_d7: 1 });
+    });
+    assert.equal(repeatedService.dropped, 1, 'logs repeated service drops the rest');
+    const badApm = readObs('observability_apm', (source) => {
+      source.records.push({ service: 'service-c', status: 'weird' });
+    });
+    assert.equal(badApm.dropped, 1, 'apm record with a status outside ok/no_data is dropped');
+    const badRate = readObs('observability_apm', (source) => {
+      source.records.push({ service: 'service-c', status: 'ok', error_rate: 2 });
+    });
+    assert.equal(badRate.dropped, 1, 'apm record with an error_rate outside 0 to 1 is dropped');
+    const badMonitor = readObs('observability_monitors', (source) => {
+      source.records[0].monitors.push({ id: 'x', state: 'OK' });
+    });
+    assert.equal(badMonitor.dropped, 0, 'monitors malformed entry drops the entry, not the record');
+    assert.equal(badMonitor.effectiveComplete, false, 'monitors dropped entry makes its source incomplete');
+    assert.equal(badMonitor.records[0].monitors.length, 2, 'monitors keeps the valid entries');
+  }
+
+  // Daily load: unknown day_status, unreadable dates and repeated days make it incomplete.
+  {
+    const fullDoc = () => JSON.parse(fullFixtureText);
+    const readDaily = (edit) => {
+      const doc = fullDoc();
+      edit(doc.sources.daily_load);
+      const result = format.readSnapshotDocument(doc);
+      assert.equal(result.ok, true, 'daily_load variant reads');
+      return result.snapshot.daily_load;
+    };
+    const unknownStatus = readDaily((daily) => {
+      daily.summary.day_status = 'weird';
+    });
+    assert.equal(unknownStatus.effectiveComplete, false, 'daily_load summary with an unknown day_status makes the source incomplete');
+    const badDate = readDaily((daily) => {
+      daily.summary.date = '2026-02-31';
+    });
+    assert.equal(badDate.effectiveComplete, false, 'daily_load summary with an unreadable date makes the source incomplete');
+    const badDay = readDaily((daily) => {
+      daily.days.push({ date: 'not a date' });
+    });
+    assert.equal(badDay.dropped, 1, 'daily_load day with an unreadable date is dropped');
+    assert.equal(badDay.effectiveComplete, false, 'daily_load dropped day makes the source incomplete');
+    const repeatedDay = readDaily((daily) => {
+      daily.days.push({ ...daily.days[0] });
+    });
+    assert.equal(repeatedDay.dropped, 1, 'daily_load day with a repeated date is dropped');
+    const tooMany = readDaily((daily) => {
+      daily.days = Array.from({ length: 6 }, (_, i) => ({ date: `2026-11-${String(10 + i).padStart(2, '0')}` }));
+    });
+    assert.equal(tooMany.days.length, 5, 'daily_load keeps up to five days');
+    assert.equal(tooMany.effectiveComplete, false, 'daily_load with more than five days is incomplete');
+    const noDispatchExpected = readDaily((daily) => {
+      delete daily.dispatch_expected;
+    });
+    assert.equal(noDispatchExpected.effectiveComplete, false, 'daily_load without dispatch_expected is incomplete');
+  }
+
+  // The reader's schemas and the presence check name the same fields.
+  {
+    const checkText = fs.readFileSync(new URL('./check-snapshot-contract.mjs', import.meta.url), 'utf8');
+    const match = checkText.match(/const CONTRACT_FIELDS = (\{[\s\S]*?\n\});/);
+    assert.ok(match, 'the check defines CONTRACT_FIELDS');
+    const checkFields = new Function(`"use strict"; return (${match[1]});`)();
+    const readerFields = format.READER_RECORD_FIELDS;
+    assert.deepEqual(Object.keys(readerFields).sort(), Object.keys(checkFields).sort(), 'reader and check name the same sources');
+    for (const name of Object.keys(checkFields).sort()) {
+      assert.deepEqual([...readerFields[name]].sort(), [...checkFields[name]].sort(), `reader and check name the same fields for ${name}`);
+    }
   }
 
   // Unreadable files.
