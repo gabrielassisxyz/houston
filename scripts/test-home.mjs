@@ -9,8 +9,8 @@
 //
 // Also tests "Tarefas" across projects (in_progress + hooked, excluding epics
 // and archived, next ready bead in board priority order ignoring blocked and
-// deferred, dashed style, opening /all?bead=<namespaced-id> with the drawer
-// open), incomplete-project notice while still naming next, work=false
+// deferred, dashed style, opening /all?bead=<namespaced-id> through a client-side
+// Next.js Link with the drawer open), incomplete-project notice while still naming next, work=false
 // (only Tarefas, zero snapshot requests), empty registry linking to Ajustes,
 // responsive 1150px layout, hostile text safety, and deletion of launcher.tsx.
 //
@@ -524,16 +524,28 @@ try {
 
   // Navigation targets: clicking a task row opens /all?bead=<id> with that bead's drawer open
   step = "clicking a task row opens /all?bead=<id> with the drawer open";
+  await page.evaluate(() => { window.__navigationMarker = "same document"; });
   await page.locator('[data-home-task="beta:b-hooked"]').click();
   await page.waitForURL((url) => url.pathname === "/all" && url.searchParams.get("bead") === "beta:b-hooked");
+  assert.equal(
+    await page.evaluate(() => window.__navigationMarker),
+    "same document",
+    "task row navigates client-side (a Next.js Link keeps the document), not with a full page load",
+  );
   const drawer = page.locator("[data-bead-drawer]");
   await drawer.waitFor();
   await drawer.getByRole("heading", { name: "Beta hooked task", exact: true }).waitFor();
 
   // Clicking the next ready row opens its drawer too
   await page.goto(`${base}/`);
+  await page.evaluate(() => { window.__navigationMarker = "same document"; });
   await page.locator('[data-home-task="beta:b-ready-p1"]').click();
   await page.waitForURL((url) => url.pathname === "/all" && url.searchParams.get("bead") === "beta:b-ready-p1");
+  assert.equal(
+    await page.evaluate(() => window.__navigationMarker),
+    "same document",
+    "next ready row navigates client-side too",
+  );
   await drawer.getByRole("heading", { name: "Beta next ready P1", exact: true }).waitFor();
 
   // Clicking Ver todos, Overnight strip, ServiceNow rows, and Esteira rows reaches each screen
