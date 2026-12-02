@@ -29,6 +29,7 @@ function activeHref(pathname: string | null): string | null {
   if (pathname === "/overnight") return "/overnight";
   if (pathname === "/all" || pathname.startsWith("/p/")) return "/all";
   if (pathname === "/sprints" || pathname.startsWith("/sprints/")) return "/sprints";
+  if (pathname === "/work/draft") return "/work/draft";
   if (pathname === "/search") return "/search";
   if (pathname === "/settings") return "/settings";
   return null;
@@ -55,6 +56,7 @@ function FrameWideNav({
   active,
   actor,
   entries,
+  workEntries,
   showSearch,
   mode,
   onToggle,
@@ -63,6 +65,7 @@ function FrameWideNav({
   active: string | null;
   actor: string;
   entries: FrameEntry[];
+  workEntries: FrameEntry[];
   showSearch: boolean;
   mode: "light" | "dark";
   onToggle: () => void;
@@ -132,12 +135,28 @@ function FrameWideNav({
             </Link>
           );
         })}
-        {/* Trabalho group: hidden until a work screen adds an entry. */}
-        <div data-nav-group="trabalho" hidden>
-          <div className="px-2 pb-1 pt-3 font-mono text-[11px] uppercase tracking-[.06em] text-[var(--text-3)]">
-            Trabalho
+        {workEntries.length > 0 ? (
+          <div data-nav-group="trabalho" className="flex flex-col gap-[2px]">
+            <div className="px-2 pb-1 pt-3 font-mono text-[11px] uppercase tracking-[.06em] text-[var(--text-3)]">
+              Trabalho
+            </div>
+            {workEntries.map((entry) => {
+              const isActive = active === entry.href;
+              return (
+                <Link
+                  key={entry.href}
+                  href={entry.href}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(itemClass(isActive), entry.indented && "pl-6")}
+                >
+                  <span className="flex-1">{entry.label}</span>
+                </Link>
+              );
+            })}
           </div>
-        </div>
+        ) : (
+          <div data-nav-group="trabalho" hidden />
+        )}
         {showSearch ? (
           <div data-nav-group="destinos" className="flex flex-col gap-[2px]">
             <div className="px-2 pb-1 pt-3 font-mono text-[11px] uppercase tracking-[.06em] text-[var(--text-3)]">
@@ -215,24 +234,47 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
   const data = caps.data;
   const actor = data?.humanActor ?? "you";
   const showSearch = data?.notes === true;
-  // The Trabalho group exists from here on. It stays hidden while `work` is
-  // false and while no screen has added an entry to it; the first work
-  // screen's bead fills it in.
-  const showWorkGroup = false;
-  void showWorkGroup;
+  const showWork = data?.work === true;
+  const workEntries: FrameEntry[] = showWork
+    ? [{ href: "/work/draft", label: "Preparar item", lang: true }]
+    : [];
 
   const entries: FrameEntry[] = [
     { href: "/", label: "Início", lang: true },
     { href: "/overnight", label: "Madrugada", indented: true, lang: true },
     { href: "/all", label: "Tarefas", lang: true },
     { href: "/sprints", label: "Sprints", indented: true },
+    ...workEntries,
     ...(showSearch ? [{ href: "/search", label: "Busca", lang: true } as FrameEntry] : []),
   ];
 
+  const frameCapsValue = React.useMemo(
+    () => ({
+      caps: {
+        work: data?.work ?? false,
+        collect: data?.collect ?? false,
+        humanActor: actor,
+        chain: data?.chain ?? false,
+        notes: data?.notes ?? false,
+        obsidianVault: data?.obsidianVault ?? null,
+      },
+      isPending: caps.isPending,
+      isError: caps.isError,
+    }),
+    [
+      data?.work,
+      data?.collect,
+      actor,
+      data?.chain,
+      data?.notes,
+      data?.obsidianVault,
+      caps.isPending,
+      caps.isError,
+    ],
+  );
+
   return (
-    <FrameCapabilitiesProvider
-      value={{ caps: { work: data?.work ?? false, collect: data?.collect ?? false, humanActor: actor, chain: data?.chain ?? false, notes: data?.notes ?? false, obsidianVault: data?.obsidianVault ?? null }, isPending: caps.isPending, isError: caps.isError }}
-    >
+    <FrameCapabilitiesProvider value={frameCapsValue}>
       <div className="flex h-full flex-col overflow-hidden bg-background text-foreground text-sm">
         <ReadOnlyBanner />
         <div className="flex min-h-0 flex-1 flex-col min-[900px]:flex-row">
@@ -246,6 +288,7 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
               active={active}
               actor={actor}
               entries={entries}
+              workEntries={workEntries}
               showSearch={showSearch}
               mode={mode}
               onToggle={toggle}
