@@ -310,7 +310,9 @@ try {
   assert.equal(await page.getByTestId("sprint-board-bar").count(), 0, "SprintBoardBar is gone");
   assert.match(await boardSub().innerText(), /live from every project/, "default subtitle kept when no sprint chosen");
   assert.equal(await trigger().innerText(), "Sprint");
-  assert.equal(state.sprintReads, 0, "sprints are not fetched until the menu opens or a sprint is chosen");
+  // Cards name their sprint (hou-0cn.26), so the board may read the sprints list once on mount,
+  // shared by every card; never once per card.
+  assert.ok(state.sprintReads <= 1, `the board reads the sprints list at most once on mount, saw ${state.sprintReads}`);
 
   // Search box sits immediately before the Sprint trigger.
   const positions = await page.evaluate(() => {
@@ -441,7 +443,7 @@ try {
   context = await openScenario("/p/alpha");
   await card("a-free").waitFor();
   assert.match(await boardSub().innerText(), /live from br/, "project board keeps default subtitle when no sprint chosen");
-  assert.equal(state.sprintReads, 0, "project board does not ask for /api/sprints on mount");
+  assert.ok(state.sprintReads <= 1, `project board reads the sprints list at most once on mount, saw ${state.sprintReads}`);
   assert.equal(state.allBeadsReads, 0, "project board does not ask for /api/all/beads on mount");
   await trigger().click();
   await menu().waitFor();
