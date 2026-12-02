@@ -1,5 +1,7 @@
 "use client";
 import * as React from "react";
+import { useSearchParams } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Bead } from "@/lib/schema";
@@ -7,8 +9,12 @@ import { Icon, typeIconName } from "@/components/icons";
 import { useApp } from "@/components/app-context";
 import { CopyableId } from "@/components/copyable-id";
 import { ProjectChip } from "@/components/project-chip";
+import { sprintsKey } from "@/hooks/use-sprints";
 import { displayId } from "@/lib/aggregate";
 import { beadOrigin, originTitle } from "@/lib/attribution";
+import { filtersFromSearchParams } from "@/lib/filters";
+import { isSprintLabel, pointsOf, sizeOf, sprintIdsOf } from "@/lib/sprint-model";
+import { sprintsApi } from "@/lib/sprints-client";
 import {
   catColor,
   statusLabel,
@@ -81,10 +87,15 @@ export function BeadCardOverlay({ bead, childCount = 0 }: { bead: Bead; childCou
 
 function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; childCount: number; preview?: boolean }) {
   const { index, humanAllowlist } = useApp();
+  const searchParams = useSearchParams();
+  const activeSprint = React.useMemo(
+    () => filtersFromSearchParams(searchParams).sprint,
+    [searchParams],
+  );
   const o = beadOrigin(bead, humanAllowlist);
   const parent = parentOf(bead, index);
   const blocked = isBlocked(bead, index);
-  const visLabels = (bead.labels ?? []).filter((l) => l !== "archived").slice(0, 2);
+  const visLabels = visibleCardLabels(bead.labels);
   const depCount = (bead.dependencies ?? []).filter((d) => d.type !== "parent-child").length;
   const commentCount = (bead.comments ?? []).length;
   const checklist = checklistProgress(bead.description);
@@ -124,14 +135,17 @@ function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; child
           <span>{typeLabel(bead.issue_type)}</span>
         </span>
         <ProjectChip bead={bead} />
+        <BeadSprintTag labels={bead.labels} activeSprint={activeSprint} />
         {visLabels.map((l) => (
           <span
             key={l}
+            data-testid="bead-label"
             className="rounded-md border border-border bg-[var(--surface-2)] px-[6px] py-px font-mono text-[10.5px] text-[var(--text-3)]"
           >
             {l}
           </span>
         ))}
+        <BeadPoints labels={bead.labels} className="ml-auto" />
       </div>
 
       <div className="mt-px flex items-center gap-[10px] border-t border-border pt-[9px]">
@@ -213,6 +227,121 @@ function BeadCardFace({ bead, childCount, preview = false }: { bead: Bead; child
         )}
       </div>
     </>
+  );
+}
+
+const SIZE_PREFIX = "size:";
+
+/**
+ * Picks up to two ordinary labels for a board card or list row, setting apart
+ * `archived`, `size:` and `sprint:` labels first so metadata never crowds out tags.
+ */
+export function visibleCardLabels(labels: readonly string[] | undefined): string[] {
+  return (labels ?? [])
+    .filter((l) => l !== "archived" && !l.startsWith(SIZE_PREFIX) && !isSprintLabel(l))
+    .slice(0, 2);
+}
+
+export function BeadPoints({
+  labels,
+  className = "",
+}: {
+  labels?: readonly string[];
+  className?: string;
+}) {
+  const list = labels ?? [];
+  const size = sizeOf(list);
+  const pts = size ? pointsOf(list) : 0;
+  const text = size ? (pts === 1 ? "1 pt" : `${pts} pts`) : "no size";
+  return (
+    <span
+      data-testid="bead-points"
+      className={`flex-shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums ${
+        size ? "text-[var(--text-2)]" : "text-[var(--text-3)]"
+      } ${className}`}
+    >
+      {text}
+    </span>
+  );
+}
+
+/**
+ * A text tag, never a control. It stays neutral until the sprints list has loaded, so a
+ * known sprint never flashes in the alert colour before its name arrives.
+ */
+export function BeadSprintTag({
+  labels,
+  activeSprint,
+}: {
+  labels?: readonly string[];
+  activeSprint: string | null;
+}) {
+  const list = labels ?? [];
+  const sprintLabels = list.filter(isSprintLabel);
+  const sprintIds = sprintIdsOf(list);
+  const singleSprint = sprintLabels.length === 1;
+  const hiddenByFilter = singleSprint && activeSprint === sprintIds[0];
+  const showTag = sprintLabels.length > 0 && !hiddenByFilter;
+
+  // The sprint menu loads this list only once it is opened, so a card with a sprint asks for
+  // it itself; every card shares the one cached request.
+  const sprintsQuery = useQuery({
+    queryKey: sprintsKey,
+    queryFn: sprintsApi.list,
+    enabled: showTag && singleSprint,
+  });
+
+  if (!showTag) return null;
+
+  const chip = "max-w-[140px] flex-shrink-0 truncate rounded-md border px-[6px] py-px text-[10.5px]";
+
+  if (!singleSprint) {
+    return (
+      <span
+        data-testid="bead-sprint-tag"
+        data-sprint-state="multiple"
+        title={sprintLabels.join(", ")}
+        className={`${chip} border-border bg-[var(--surface-2)] font-[550] text-[var(--text-2)]`}
+      >
+        {sprintLabels.length} sprints
+      </span>
+    );
+  }
+
+  const sprints = sprintsQuery.data?.sprints;
+  if (sprints === undefined) {
+    return (
+      <span
+        data-testid="bead-sprint-tag"
+        data-sprint-state="pending"
+        className={`${chip} border-border bg-[var(--surface-2)] font-mono text-[var(--text-3)]`}
+      >
+        {sprintLabels[0]}
+      </span>
+    );
+  }
+
+  const matched = sprints.find((s) => s.id === sprintIds[0]);
+  if (matched) {
+    return (
+      <span
+        data-testid="bead-sprint-tag"
+        data-sprint-state="known"
+        className={`${chip} border-transparent bg-[var(--brand-weak)] font-[550] text-[var(--brand)]`}
+      >
+        {matched.name}
+      </span>
+    );
+  }
+
+  return (
+    <span
+      data-testid="bead-sprint-tag"
+      data-sprint-state="orphan"
+      className={`${chip} border-[var(--alert)] bg-[var(--surface-2)] font-mono font-[550] text-[var(--alert)]`}
+    >
+      {sprintLabels[0]}
+    </span>
   );
 }
 
