@@ -590,6 +590,8 @@ async function serverHalf() {
     await banner(`sprint:${orphanMoveDate}`).getByTestId("orphan-move").click();
     await banner(`sprint:${orphanMoveDate}`).waitFor({ state: "detached", timeout: 20_000 });
 
+    // The page can drop the banner before Node has seen the second response event, so wait for it.
+    await eventually(() => answered.length === 2, "both label writes answered");
     assert.equal(overlap, false, "writes to the throwaway tracker never overlapped");
     assert.deepEqual(answered, [200, 200], "both label writes succeeded");
     assert.ok(sent.every((w) => w.projectId === projectId), "writes touched only the registered throwaway project");
