@@ -36,31 +36,53 @@ function defaultFile(): string {
 }
 
 export function createSprintStore(file: string = defaultFile()) {
+  type FileState =
+    | { version: null; raw: null; sprints: Sprint[] }
+    | { version: 1 | 2; raw: Buffer; sprints: Sprint[] };
+
   // Nothing is cached: every read parses the file again, so a sprint written by another
   // process is seen by the next call. A damaged file is reported and never replaced.
-  function read(): Sprint[] {
-    let text: string;
+  function readState(): FileState {
+    let raw: Buffer;
     try {
-      text = fs.readFileSync(file, "utf8");
+      raw = fs.readFileSync(file);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { version: null, raw: null, sprints: [] };
       throw new SprintError("sprints_file_invalid", 500, `Cannot read the sprints file ${file}: ${(e as Error).message}`, file);
     }
     try {
-      return sprintsFileSchema.parse(JSON.parse(text)).sprints as Sprint[];
+      const parsed = sprintsFileSchema.parse(JSON.parse(raw.toString("utf8")));
+      return { version: parsed.version, raw, sprints: parsed.sprints as Sprint[] };
     } catch (e) {
       const why = e instanceof ZodError ? "it does not match the expected shape" : "it is not valid JSON";
       throw new SprintError("sprints_file_invalid", 500, `The sprints file ${file} is damaged: ${why}. Fix or remove it by hand.`, file);
     }
   }
 
+  function read(): Sprint[] {
+    return readState().sprints;
+  }
+
+  // Created once, exclusively, before a version-1 file is upgraded to version 2 so an older
+  // build can still restore it. An existing backup is never replaced.
+  function writeV1Backup(raw: Buffer): void {
+    const backup = path.join(path.dirname(file), "sprints.v1.json");
+    try {
+      fs.writeFileSync(backup, raw, { flag: "wx", mode: 0o600 });
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "EEXIST") return;
+      throw e;
+    }
+  }
+
   // Temp file in the same directory, renamed over the real one: a crash leaves either the old
   // file or the new one, never half of one.
-  function write(sprints: Sprint[]): void {
+  function write(sprints: Sprint[], previous: FileState): void {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temp = `${file}.${randomUUID()}.tmp`;
     try {
-      fs.writeFileSync(temp, JSON.stringify({ version: 1, sprints }, null, 2), { mode: 0o600 });
+      fs.writeFileSync(temp, JSON.stringify({ version: 2, sprints }, null, 2), { mode: 0o600 });
+      if (previous.version === 1) writeV1Backup(previous.raw);
       fs.renameSync(temp, file);
     } finally {
       fs.rmSync(temp, { force: true });
@@ -93,8 +115,8 @@ export function createSprintStore(file: string = defaultFile()) {
   async function create(input: unknown): Promise<Sprint> {
     const parsed = createSprintSchema.parse(input);
     return serialised(() => {
-      const sprints = read();
-      if (sprints.some((s) => s.id === parsed.start)) {
+      const state = readState();
+      if (state.sprints.some((s) => s.id === parsed.start)) {
         throw new SprintError("sprint_exists", 409, `A sprint already starts on ${parsed.start}`);
       }
       const sprint: Sprint = {
@@ -112,7 +134,7 @@ export function createSprintStore(file: string = defaultFile()) {
         summary: null,
         pending: [],
       };
-      write([...sprints, sprint]);
+      write([...state.sprints, sprint], state);
       return sprint;
     });
   }
@@ -122,11 +144,11 @@ export function createSprintStore(file: string = defaultFile()) {
   // some time before.
   function mutate(id: string, fn: (sprint: Sprint, all: readonly Sprint[]) => Sprint): Promise<Sprint> {
     return serialised(() => {
-      const sprints = read();
-      const current = find(sprints, id);
-      const next = fn(structuredClone(current), sprints);
+      const state = readState();
+      const current = find(state.sprints, id);
+      const next = fn(structuredClone(current), state.sprints);
       if (next.id !== id) throw new Error("A sprint id never changes");
-      write(sprints.map((s) => (s.id === id ? next : s)));
+      write(state.sprints.map((s) => (s.id === id ? next : s)), state);
       return next;
     });
   }
@@ -147,12 +169,12 @@ export function createSprintStore(file: string = defaultFile()) {
 
   function remove(id: string): Promise<void> {
     return serialised(() => {
-      const sprints = read();
-      const sprint = find(sprints, id);
+      const state = readState();
+      const sprint = find(state.sprints, id);
       if (sprint.state !== "planned") {
         throw new SprintError("sprint_not_deletable", 409, `Sprint ${id} is ${sprint.state}; only a planned sprint can be deleted`);
       }
-      write(sprints.filter((s) => s.id !== id));
+      write(state.sprints.filter((s) => s.id !== id), state);
     });
   }
 

@@ -134,8 +134,9 @@ function SprintRowView(props: {
   const { row, readOnly, beadState } = props;
   const counted = beadState === "ready";
   const { sprint } = row;
-  const pct = sprint.capacity > 0 ? Math.min(100, Math.round((row.committed / sprint.capacity) * 100)) : 0;
-  const over = row.committed > sprint.capacity;
+  const { capacity } = sprint;
+  const pct = capacity !== null && capacity > 0 ? Math.min(100, Math.round((row.committed / capacity) * 100)) : 0;
+  const over = capacity !== null && row.committed > capacity;
   return (
     <li
       data-testid="sprint-row"
@@ -187,14 +188,17 @@ function SprintRowView(props: {
         )}
       </div>
       <div className="flex items-center gap-[9px]">
-        <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
-          <div
-            className="h-full rounded-full transition-[width]"
-            style={{ width: `${counted ? pct : 0}%`, background: over ? "var(--danger,#ef4444)" : "var(--brand)" }}
-          />
-        </div>
+        {capacity !== null && (
+          <div className="h-[6px] flex-1 overflow-hidden rounded-full bg-[var(--surface-3)]">
+            <div
+              className="h-full rounded-full transition-[width]"
+              style={{ width: `${counted ? pct : 0}%`, background: over ? "var(--danger,#ef4444)" : "var(--brand)" }}
+            />
+          </div>
+        )}
         <span className="flex-shrink-0 font-mono text-[11px] text-[var(--text-3)]">
-          {counted ? row.committed : "…"} / {sprint.capacity} points
+          {counted ? row.committed : "…"}
+          {capacity !== null ? ` / ${capacity}` : ""} points
         </span>
       </div>
       <div className="flex gap-3 text-[12px] text-[var(--text-3)]">
