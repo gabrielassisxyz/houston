@@ -1,6 +1,7 @@
-// Verifies the six tracker-aware UI texts across the launcher, a br project, a bd project, and the
-// merged all-projects page. Every /api/ request is answered from fixtures through page.route so no
-// real tracker is read or written, and the delete confirmation dialog is read and dismissed.
+// Verifies the tracker-aware UI texts across a br project, a bd project, and the
+// merged all-projects page (entered from / through the navigation frame). Every /api/ request is
+// answered from fixtures through page.route so no real tracker is read or written, and the delete
+// confirmation dialog is read and dismissed.
 import assert from "node:assert/strict";
 import http from "node:http";
 import { chromium } from "playwright";
@@ -239,18 +240,13 @@ async function closeScenario({ context, state }) {
 }
 
 try {
-  // 1. Launcher card for the merged page.
-  step = "launcher card";
+  // 1. Enter /all from / through the navigation frame.
+  step = "enter /all from Início via frame";
   let scenario = await openScenario("/");
-  const allCard = page.getByRole("button", { name: /^All projects/ });
-  await allCard.waitFor();
-  const cardText = await allCard.innerText();
-  assert.match(
-    cardText,
-    /Edit, move and create beads in any of them\./,
-    `launcher card has the new sentence: ${JSON.stringify(cardText)}`,
-  );
-  assert.doesNotMatch(cardText, /read-only/i, `launcher card does not say Read-only: ${JSON.stringify(cardText)}`);
+  await page.getByRole("heading", { name: "Início", exact: true }).waitFor();
+  await page.getByRole("link", { name: "Tarefas", exact: true }).first().click();
+  await page.waitForURL((url) => url.pathname === "/all");
+  await card("alpha:ab-1").waitFor();
   await closeScenario(scenario);
 
   // 2. Single br project: absent meta (while loading), board subtitle, switcher (offline + live),
@@ -385,7 +381,7 @@ try {
   }
   await closeScenario(scenario);
 
-  console.log("PASS: all six tracker texts match launcher, br, bd, absent meta, and merged /all contexts");
+  console.log("PASS: all tracker texts match br, bd, absent meta, and merged /all contexts");
 } catch (error) {
   const body = page ? await page.locator("body").innerText().catch(() => "") : "";
   console.error({ step, url: page?.url(), body: body.slice(0, 3000) });

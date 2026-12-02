@@ -78,7 +78,7 @@ const columnSprints = () =>
 const stray = () => [
   ...unexpected,
   ...dataFetches
-    .filter((f) => f.from !== "/sprints" && f.from !== "/all")
+    .filter((f) => f.from !== "/sprints" && f.from !== "/all" && !(f.url === "/api/all/beads" && f.from === "/"))
     .map((f) => `${f.url} from ${f.from}`),
 ];
 
@@ -138,7 +138,7 @@ try {
   await page.setViewportSize({ width: 700, height: 900 });
   await page.goto(`${base}/`);
   await frameSprints().waitFor();
-  assert.deepEqual(stray(), [], "rendering / on narrow viewport fetched no sprint or all-beads data");
+  assert.deepEqual(stray(), [], "rendering / on narrow viewport fetched no sprint data");
   await frameSprints().click();
   await page.waitForURL(atSprints);
   await page.getByTestId("sprints-strip-summary").waitFor();
