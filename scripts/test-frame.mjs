@@ -352,9 +352,11 @@ try {
   assert.equal(await page.getByRole("button", { name: "Expandir a navegação", exact: true }).count(), 0, "no expand off the board area");
   assert.equal(await page.getByRole("button", { name: "Recolher", exact: true }).count(), 0, "no Recolher off the board area");
   assert.equal(await page.getByRole("link", { name: "Sprints", exact: true }).first().getAttribute("aria-current"), "page", "Sprints active on /sprints");
+  await bannerButton().first().waitFor();
   assert.equal(await bannerButton().count(), 1, "one banner on /sprints");
   await page.goto(`${base}/search`);
   await page.locator('main[aria-label="Busca"]').waitFor();
+  await bannerButton().first().waitFor();
   assert.equal(await bannerButton().count(), 1, "one banner on /search");
   await page.goto(`${base}/all`);
   await eventually(async () => Math.round((await sidebar().boundingBox()).width) === 52, "back on /all starts from the rail again");
