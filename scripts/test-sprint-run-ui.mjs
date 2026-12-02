@@ -39,6 +39,20 @@ const ref = (project, id, title, size, points) => ({
 const browser = await chromium.launch();
 let page;
 
+async function eventually(check, label, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  let last;
+  while (Date.now() < deadline) {
+    try {
+      if (await check()) return;
+    } catch (error) {
+      last = error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  assert.fail(`${label}${last ? ` (${last.message})` : ""}`);
+}
+
 // `onStart` and `onClose` answer the two actions; each gets the fixture state and may change
 // `state.sprint`, the way the server would.
 async function openScenario({ sprintRecord = sprint(), beads = [], failed = [], readOnly = false, onStart, onClose } = {}) {
@@ -97,16 +111,12 @@ async function openScenario({ sprintRecord = sprint(), beads = [], failed = [], 
   return { context, state };
 }
 
-// Scoped to the page body: the confirmation dialog lives in a portal and has buttons of its own.
-const button = (name) => page.getByRole("main").getByRole("button", { name, exact: true });
+// Start and Close live in the toolbar strip (banner); Try again lives in main; dialog is a portal.
+const toolbarButton = (name) => page.getByRole("banner").getByRole("button", { name, exact: true });
+const mainButton = (name) => page.getByRole("main").getByRole("button", { name, exact: true });
 const dialog = () => page.getByRole("dialog");
-const badge = () => page.locator("span.rounded-full").first();
+const badge = () => page.getByTestId("sprint-state");
 const members = () => page.getByTestId("members");
-// The viewer mode has to have arrived and been rendered, or the page is read-only anyway.
-async function modeArrived(s) {
-  while (s.state.viewerAnswers === 0) await page.waitForTimeout(50);
-  await page.waitForTimeout(300);
-}
 const posts = (s) => s.state.requests.filter((r) => r.startsWith("POST"));
 
 try {
@@ -124,19 +134,18 @@ try {
     onClose: async (route) => route.fulfill({ status: 500, json: { error: "close was called" } }),
   });
   await members().waitFor();
-  await modeArrived(s);
-  assert.equal(await button("Close sprint").count(), 0, "a planned sprint offers no Close");
-  await button("Start sprint").click();
+  await toolbarButton("Start sprint").waitFor();
+  assert.equal(await toolbarButton("Close sprint").count(), 0, "a planned sprint offers no Close");
+  await toolbarButton("Start sprint").click();
   const text = await dialog().innerText();
   assert.match(text, /2 beads/, "start confirmation: the number of beads");
   assert.match(text, /5 points/, "start confirmation: the points");
   assert.match(text, /Gamma Broken/, "start confirmation names the project that could not be read");
   await dialog().getByRole("button", { name: "Start", exact: true }).click();
-  await button("Close sprint").waitFor();
+  await toolbarButton("Close sprint").waitFor();
   assert.equal((await badge().innerText()).trim(), "active", "after a start the page reads as active");
-  assert.equal(await button("Start sprint").count(), 0, "an active sprint offers no Start");
-  for (let i = 0; i < 50 && s.state.beadGets < 2; i++) await page.waitForTimeout(100);
-  assert.ok(s.state.beadGets >= 2, "a start refetches the beads of every project");
+  assert.equal(await toolbarButton("Start sprint").count(), 0, "an active sprint offers no Start");
+  await eventually(() => s.state.beadGets >= 2, "a start refetches the beads of every project");
   assert.deepEqual(s.state.requests, [`POST /api/sprints/${ID}/start`], "one start and no close");
   assert.equal(s.state.bodies[0], null, "start sends no body");
   await s.context.close();
@@ -144,8 +153,8 @@ try {
   // A sprint with no member cannot be started.
   s = await openScenario({});
   await members().waitFor();
-  await modeArrived(s);
-  assert.equal(await button("Start sprint").isDisabled(), true, "Start is disabled without a member");
+  await toolbarButton("Start sprint").waitFor();
+  assert.equal(await toolbarButton("Start sprint").isDisabled(), true, "Start is disabled without a member");
   await s.context.close();
 
   // Start refused: the server's words are shown and the sprint still reads as planned.
@@ -155,12 +164,12 @@ try {
       route.fulfill({ status: 409, json: { error: "Sprint 2026-11-16 is already running", code: "another_sprint_running" } }),
   });
   await members().waitFor();
-  await modeArrived(s);
-  await button("Start sprint").click();
+  await toolbarButton("Start sprint").waitFor();
+  await toolbarButton("Start sprint").click();
   await dialog().getByRole("button", { name: "Start", exact: true }).click();
   await page.getByText("Sprint 2026-11-16 is already running").waitFor();
   assert.equal((await badge().innerText()).trim(), "planned", "after a refusal the sprint still reads as planned");
-  assert.equal(await button("Start sprint").isDisabled(), false, "the user can try again");
+  assert.equal(await toolbarButton("Start sprint").isDisabled(), false, "the user can try again");
   await s.context.close();
 
   // Close: the confirmation splits done from not finished, with points, and says backlog.
@@ -183,14 +192,13 @@ try {
     },
   });
   await members().waitFor();
-  await modeArrived(s);
-  assert.equal(await button("Start sprint").count(), 0, "an active sprint offers no Start");
-  await button("Close sprint").click();
+  await toolbarButton("Close sprint").waitFor();
+  assert.equal(await toolbarButton("Start sprint").count(), 0, "an active sprint offers no Start");
+  await toolbarButton("Close sprint").click();
   const closeText = await dialog().innerText();
   assert.match(closeText, /1 done \(3 points\)/, "close confirmation: done with its points");
   assert.match(closeText, /2 not finished \(3 points\)/, "close confirmation: not finished with its points");
   assert.match(closeText, /backlog/, "close confirmation says the rest goes back to the backlog");
-  await page.waitForTimeout(400); // the dialog's opening animation, so a screenshot is sharp
   if (process.env.RUN_UI_SHOT_DIR) await page.screenshot({ path: `${process.env.RUN_UI_SHOT_DIR}/bmus-2gd.6-close.png` });
   await dialog().getByRole("button", { name: "Close sprint", exact: true }).click();
   await page.getByTestId("sprint-summary").waitFor();
@@ -219,15 +227,15 @@ try {
     },
   });
   await members().waitFor();
-  await modeArrived(s);
-  await button("Close sprint").click();
+  await toolbarButton("Close sprint").waitFor();
+  await toolbarButton("Close sprint").click();
   await dialog().getByRole("button", { name: "Close sprint", exact: true }).click();
   const alert = page.getByTestId("closing-alert");
   await alert.waitFor();
   assert.match(await alert.innerText(), /b-stuck/, "the alert lists the bead still pending");
   assert.match(await alert.innerText(), /Beta Tools/, "the alert names its project");
   assert.equal(await page.getByText("1 bead(s) still carry its label").count() > 0, true, "the server's message is shown too");
-  await button("Try again").click();
+  await mainButton("Try again").click();
   await page.getByTestId("sprint-summary").waitFor();
   assert.deepEqual(posts(s), [`POST /api/sprints/${ID}/close`, `POST /api/sprints/${ID}/close`], "retry calls close again");
   await s.context.close();
@@ -247,7 +255,7 @@ try {
     beads: [bead(alpha, "d-1")],
   });
   await page.getByTestId("sprint-summary").waitFor();
-  await modeArrived(s);
+  await eventually(() => s.state.viewerAnswers >= 1, "viewer mode answered on closed sprint");
   const figures = async (id) => (await page.getByTestId(`summary-${id}`).getByTestId("summary-figures").innerText()).trim();
   assert.equal(await figures("planned"), "4 beads · 8 points", "planned count and points");
   assert.equal(await figures("done"), "2 beads · 5 points", "done count and points");
@@ -265,7 +273,8 @@ try {
   assert.match(rowText, /Beta Tools/, "a listed bead shows its project");
   assert.match(rowText, /\bL\b/, "a listed bead shows its size");
   assert.match(await page.getByTestId("summary-unreadable").innerText(), /Gamma Broken/, "an unreadable project is named");
-  assert.equal(await page.getByRole("main").getByRole("button", { name: /^(Start|Close sprint|Move|Size)/ }).count(), 0, "a closed sprint has no control");
+  assert.equal(await page.getByRole("banner").getByRole("button", { name: /^(Start|Close sprint)/ }).count(), 0, "a closed sprint has no Start/Close control");
+  assert.equal(await page.getByRole("main").getByRole("button", { name: /^(Add|Remove|Size|Set size)/ }).count(), 0, "a closed sprint has no planning controls");
   if (process.env.RUN_UI_SHOT_DIR) await page.screenshot({ path: `${process.env.RUN_UI_SHOT_DIR}/bmus-2gd.6-summary.png`, fullPage: true });
   await s.context.close();
 
@@ -277,8 +286,9 @@ try {
       beads: [bead(alpha, "a-1", [LABEL, "size:M"])],
     });
     await members().waitFor();
-    await modeArrived(s);
-    assert.equal(await page.getByRole("main").getByRole("button", { name: /^(Start|Close sprint)/ }).count(), 0, `read-only ${state}: no Start or Close`);
+    await page.getByRole("button", { name: "Read Only Mode", exact: true }).waitFor();
+    assert.equal(await page.getByRole("banner").getByRole("button", { name: /^(Start|Close sprint)/ }).count(), 0, `read-only ${state}: no Start or Close in toolbar`);
+    assert.equal(await page.getByRole("main").getByRole("button", { name: /^(Start|Close sprint)/ }).count(), 0, `read-only ${state}: no Start or Close in main`);
     assert.deepEqual(s.state.requests, [], `read-only ${state}: nothing but GET`);
     await s.context.close();
   }
@@ -291,7 +301,7 @@ try {
     beads: [bead(beta, "b-9", [LABEL, "size:M"])],
   });
   await page.getByTestId("closing-alert").waitFor();
-  await modeArrived(s);
+  await page.getByRole("button", { name: "Read Only Mode", exact: true }).waitFor();
   assert.match(await page.getByTestId("closing-alert").innerText(), /b-9/, "read-only closing: the alert lists the bead still pending");
   assert.equal(await page.getByRole("button", { name: "Try again" }).count(), 0, "read-only closing: no retry");
   assert.deepEqual(s.state.requests, [], "read-only closing: nothing but GET");

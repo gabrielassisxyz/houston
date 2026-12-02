@@ -16,11 +16,17 @@ export function isOpenWork(bead: AllBead): boolean {
 export const newestFirst = (a: AllBead, b: AllBead) =>
   a.priority - b.priority || (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
 
-/** No project chosen means every project; the search reads the title and the bead's own id. */
+/** No project chosen means every project; the search reads title, bead id and project. */
 export function matchesBacklogFilters(bead: AllBead, projects: string[], search: string): boolean {
   const needle = search.trim().toLowerCase();
   if (projects.length > 0 && !projects.includes(bead.project.id)) return false;
-  return !needle || bead.title.toLowerCase().includes(needle) || displayId(bead).toLowerCase().includes(needle);
+  return (
+    !needle ||
+    bead.title.toLowerCase().includes(needle) ||
+    displayId(bead).toLowerCase().includes(needle) ||
+    bead.project.name.toLowerCase().includes(needle) ||
+    bead.project.id.toLowerCase().includes(needle)
+  );
 }
 
 export function backlogOf(beads: AllBead[], projects: string[], search: string): AllBead[] {
@@ -38,28 +44,37 @@ export function BacklogFilters(props: {
   onSearch: (value: string) => void;
 }) {
   return (
-    <div className="mb-[10px] flex flex-wrap items-center gap-[6px]">
+    <div className="flex flex-col gap-2">
       <input
         type="search"
         value={props.search}
         onChange={(e) => props.onSearch(e.target.value)}
-        placeholder="Search title or id"
+        placeholder="Title, id or project…"
         aria-label="Search the backlog"
-        className="h-[30px] w-[200px] rounded-[9px] border border-border bg-[var(--surface)] px-[10px] text-[12px]"
+        className="w-full rounded-[7px] border border-[var(--border-strong)] bg-[var(--surface)] px-[10px] py-[7px] text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-3)] focus:border-[var(--brand)]"
       />
-      {props.projects.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          aria-pressed={props.chosen.includes(p.id)}
-          onClick={() => props.onToggle(p.id)}
-          className={`h-[30px] rounded-[9px] border border-border px-[10px] text-[12px] font-medium hover:bg-[var(--surface-2)] ${
-            props.chosen.includes(p.id) ? "bg-[var(--brand-weak)] text-[var(--brand)]" : "text-[var(--text-2)]"
-          }`}
-        >
-          {p.name}
-        </button>
-      ))}
+      {props.projects.length > 0 && (
+        <div data-testid="backlog-project-filters" className="flex flex-wrap items-center gap-[6px]">
+          {props.projects.map((p) => {
+            const active = props.chosen.includes(p.id);
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => props.onToggle(p.id)}
+                className={`h-[28px] rounded-[7px] border px-[10px] text-[12px] font-medium transition-colors ${
+                  active
+                    ? "border-[var(--brand)] bg-[var(--brand-weak)] text-[var(--brand)]"
+                    : "border-border bg-[var(--surface)] text-[var(--text-2)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
+                }`}
+              >
+                {p.name}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
