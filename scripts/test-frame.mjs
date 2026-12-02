@@ -304,6 +304,7 @@ try {
   assert.equal(await sidebar().count(), 1, "sidebar mounted on /");
   assert.equal(Math.round((await sidebar().boundingBox()).width), 232, "sidebar is 232px");
   assert.equal(await page.locator('aside[aria-label="Navegação principal"]:visible span:has-text("»")').count(), 0, "no rail expand on /");
+  await page.getByRole("link", { name: "Busca", exact: true }).first().waitFor();
   for (const name of ["Início", "Madrugada", "Tarefas", "Sprints", "Busca"]) {
     assert.equal(await page.getByRole("link", { name, exact: true }).count() >= 1, true, `frame has ${name}`);
   }
@@ -351,9 +352,11 @@ try {
   assert.equal(await page.getByRole("button", { name: "Expandir a navegação", exact: true }).count(), 0, "no expand off the board area");
   assert.equal(await page.getByRole("button", { name: "Recolher", exact: true }).count(), 0, "no Recolher off the board area");
   assert.equal(await page.getByRole("link", { name: "Sprints", exact: true }).first().getAttribute("aria-current"), "page", "Sprints active on /sprints");
+  await bannerButton().first().waitFor();
   assert.equal(await bannerButton().count(), 1, "one banner on /sprints");
   await page.goto(`${base}/search`);
   await page.locator('main[aria-label="Busca"]').waitFor();
+  await bannerButton().first().waitFor();
   assert.equal(await bannerButton().count(), 1, "one banner on /search");
   await page.goto(`${base}/all`);
   await eventually(async () => Math.round((await sidebar().boundingBox()).width) === 52, "back on /all starts from the rail again");
@@ -392,6 +395,8 @@ try {
     assert.equal(await anySidebar().count(), 0, `no sidebar at ${width}`);
     const nav = stripNav();
     await nav.waitFor();
+    // "Busca" joins the strip only once the capabilities answer (notes on) has arrived.
+    await nav.getByRole("link", { name: "Busca", exact: true }).waitFor();
     for (const name of ["Início", "Madrugada", "Tarefas", "Sprints", "Busca"]) {
       assert.equal(await nav.getByRole("link", { name, exact: true }).count(), 1, `${name} in the strip at ${width}`);
     }
@@ -418,8 +423,9 @@ try {
 
   // --- 404 on a work route with no screen ---
   step = "work 404";
-  const missing = await page.goto(`${base}/work/approvals`);
-  assert.equal(missing?.status(), 404, "/work/approvals is a 404 until its screen lands");
+  // A route no screen will ever take, so the check does not move each time a screen lands.
+  const missing = await page.goto(`${base}/work/no-such-screen`);
+  assert.equal(missing?.status(), 404, "/work/no-such-screen is a 404");
 
   // --- work=true: the Incidentes entry's count reads the snapshot ---
   step = "work true reads the snapshot for the Incidentes count";

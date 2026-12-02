@@ -10,6 +10,19 @@ const TONE_CLASS: Record<WorkStatusTone, string> = {
   alert: "text-[var(--alert)]",
 };
 
+/** A source's glyph and label in its tone, alone, as a panel heading carries it. */
+export function WorkStatusLabel({ status }: { status: WorkStatusDisplay }) {
+  return (
+    <span
+      data-work-status-label
+      data-tone={status.tone}
+      className={cn(TONE_CLASS[status.tone], status.weight === "semibold" ? "font-semibold" : "font-normal")}
+    >
+      {status.glyph} {status.label}
+    </span>
+  );
+}
+
 /**
  * One source's state as Rules table A words it: glyph and label, the last
  * update, the left-the-scope sentence when there is one, and the link to the
@@ -33,13 +46,7 @@ export function WorkStatusLine({
       data-work-status={status.state}
       className="flex flex-wrap items-baseline gap-x-[18px] gap-y-1.5 text-[12.5px] text-[var(--text-2)]"
     >
-      <span
-        data-work-status-label
-        data-tone={status.tone}
-        className={cn(TONE_CLASS[status.tone], status.weight === "semibold" ? "font-semibold" : "font-normal")}
-      >
-        {status.glyph} {status.label}
-      </span>
+      <WorkStatusLabel status={status} />
       <span data-work-status-time>Última atualização {time ?? WORK_DASH}</span>
       {leftScopeText !== null ? <span data-work-left-scope>{leftScopeText}</span> : null}
       {sourceUrl ? (
