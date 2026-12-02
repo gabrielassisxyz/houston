@@ -56,8 +56,9 @@ export function WorkPageHeader({
   crumb: string;
   generatedAt: string | null | undefined;
   actions?: React.ReactNode;
-  title: string;
-  lead: string;
+  /** Absent on a page whose own content carries the heading, as the incident detail does. */
+  title?: string;
+  lead?: string;
   filter?: React.ReactNode;
 }) {
   const updated = formatWorkInstant(generatedAt);
@@ -74,13 +75,15 @@ export function WorkPageHeader({
           {actions}
         </div>
       </div>
-      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5">
-        <div className="min-w-0 flex-[1_1_320px]">
-          <h1 className="m-0 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em]">{title}</h1>
-          <p className="mt-2 mb-0 max-w-[70ch] text-[var(--text-2)] text-pretty">{lead}</p>
+      {title !== undefined ? (
+        <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3.5">
+          <div className="min-w-0 flex-[1_1_320px]">
+            <h1 className="m-0 text-[30px] font-semibold leading-[1.1] tracking-[-0.025em]">{title}</h1>
+            <p className="mt-2 mb-0 max-w-[70ch] text-[var(--text-2)] text-pretty">{lead}</p>
+          </div>
+          {filter}
         </div>
-        {filter}
-      </div>
+      ) : null}
     </header>
   );
 }

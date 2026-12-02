@@ -13,6 +13,7 @@ import {
 import { WORK_DASH, describeWorkEmptyBlock, describeWorkStatus } from "@/lib/work-status";
 import type { SummaryIncidentRecord, SummarySource } from "@/lib/work-summary";
 import { cn } from "@/lib/utils";
+import { incidentDetailHref, takeRowToFocus } from "./incident-links";
 import { useWorkListUrl } from "./use-work-list-url";
 import { WorkEmptyBlock } from "./work-empty-block";
 import { WorkExternalLink } from "./work-external-link";
@@ -35,14 +36,6 @@ const COLUMNS = [
 ] as const;
 const TEMPLATE = "100px minmax(280px,1fr) 88px 92px 96px 76px 124px 124px";
 const MIN_WIDTH = 1108;
-
-function detailHref(key: string, query: string, chip: IncidentChipId): string {
-  const params = new URLSearchParams();
-  if (query !== "") params.set("q", query);
-  if (chip !== "all") params.set("type", chip);
-  const search = params.toString();
-  return `/work/incidents/${encodeURIComponent(key)}${search === "" ? "" : `?${search}`}`;
-}
 
 function TypeChips({
   active,
@@ -142,6 +135,7 @@ function IncidentsList({
   onClear: () => void;
 }) {
   const router = useRouter();
+  const sectionRef = React.useRef<HTMLElement>(null);
   const historical = snapshot.state === "historical";
   const records = source?.records ?? [];
   const view = viewIncidents(records, query, chip);
@@ -157,8 +151,22 @@ function IncidentsList({
     INCIDENT_CHIPS.map((entry) => [entry.id, unknownCounts ? WORK_DASH : String(view.counts[entry.id])]),
   ) as Record<IncidentChipId, string>;
 
+  // Back from the detail: focus the row that was open there and bring it into
+  // view. Only on mount, which already has the rows: the list renders once the
+  // snapshot is held, and a key left over must never steal focus later.
+  React.useEffect(() => {
+    const key = takeRowToFocus();
+    if (key === null) return;
+    const row = Array.from(
+      sectionRef.current?.querySelectorAll<HTMLElement>('[role="row"][data-incident-key]') ?? [],
+    ).find((element) => element.dataset.incidentKey === key);
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+  }, []);
+
   return (
-    <section data-screen-label="Incidentes" className="flex flex-col gap-[18px]">
+    <section ref={sectionRef} data-screen-label="Incidentes" className="flex flex-col gap-[18px]">
       <WorkStatusLine
         status={status}
         leftScopeText={comparison.leftScopeText}
@@ -180,7 +188,7 @@ function IncidentsList({
               record={record}
               chronic={comparison.marksFor(record.key).isChronic}
               muted={status.isHistorical}
-              onOpen={() => router.push(detailHref(record.key, query, chip))}
+              onOpen={() => router.push(incidentDetailHref(record.key, query, chip))}
             />
           ))}
         </WorkTable>
