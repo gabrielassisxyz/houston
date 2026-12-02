@@ -6,6 +6,7 @@
 // answers, asks for a path no responder knows, and asserts the failure names
 // the method and the path.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chromium } from "playwright";
 import {
   answerShared,
@@ -14,6 +15,7 @@ import {
   failUnknown,
   snapshotBody,
   sprintsBody,
+  takeUnknown,
   viewerModeBody,
 } from "./lib/api-responders.mjs";
 
@@ -92,6 +94,17 @@ try {
   const post = await postInPage(unknownPath);
   assert.equal(post.status, 500, "an unknown write fails too");
   assert.equal(post.body.error, `unexpected POST ${unknownPath}`, "a write failure names the method and the path");
+  // Both were recorded, so a script that tolerated the 500 would still fail on exit.
+  assert.deepEqual(takeUnknown(), [`GET ${unknownPath}`, `POST ${unknownPath}`], "unknown requests are recorded by name");
+
+  // A script that saw an unknown request exits non-zero naming it, even when nothing in the
+  // script looked at the answer.
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", [
+    `import { failUnknown } from ${JSON.stringify(new URL("./lib/api-responders.mjs", import.meta.url).href)};`,
+    `await failUnknown({ request: () => ({ method: () => "GET", url: () => "http://127.0.0.1/api/never-routed" }), fulfill: async () => {} });`,
+  ].join("\n")], { encoding: "utf8" });
+  assert.equal(child.status, 1, "a script with an unknown request exits 1");
+  assert.match(child.stderr, /unexpected GET \/api\/never-routed/, "its exit names the method and the path");
 
   await context.close();
   console.log("PASS shared API responders: the five reads answer, an unknown request fails by name");

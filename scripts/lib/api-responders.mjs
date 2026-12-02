@@ -95,11 +95,28 @@ export async function answerShared(route, { readOnly = false, capabilities, snap
 }
 
 // Fail an unknown request by name. Every shared fallback ends here.
+// Every unknown request answered so far, as "METHOD path". The 500 alone does not fail a
+// script: a page may tolerate it, or trip an unrelated assertion over it, which is the
+// failure this module exists to replace. So the process reports them on exit and exits 1.
+const unknownSeen = [];
+process.on("exit", (code) => {
+  if (unknownSeen.length === 0) return;
+  console.error(`FAIL: ${unknownSeen.map((r) => `unexpected ${r}`).join("; ")}`);
+  if (code === 0) process.exitCode = 1;
+});
+
 export async function failUnknown(route) {
   const request = route.request();
   const method = request.method();
   const path = new URL(request.url()).pathname;
+  unknownSeen.push(`${method} ${path}`);
   await route.fulfill({ status: 500, json: { error: unexpectedError(method, path) } });
+}
+
+// Hand back, and forget, the unknown requests seen so far: for a test that provokes them
+// on purpose, so they do not fail it on exit.
+export function takeUnknown() {
+  return unknownSeen.splice(0, unknownSeen.length);
 }
 
 // Assert a recorded list of requests holds no unknown failure. Used by the
