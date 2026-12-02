@@ -8,6 +8,7 @@ import { Icon } from "@/components/icons";
 import { BuildBadge } from "@/components/build-badge";
 import { ReadOnlyBanner } from "@/components/read-only-banner";
 import { FrameCapabilitiesProvider } from "@/components/shell/frame-capabilities";
+import { OvernightEntryGlyph } from "@/components/shell/overnight-entry-glyph";
 import { WorkEntryCount } from "@/components/shell/work-entry-count";
 import { avatarColor, initials } from "@/lib/beads-view";
 import { cn } from "@/lib/utils";
@@ -142,7 +143,7 @@ function FrameWideNav({
             <Link
               key={entry.href}
               href={entry.href}
-              prefetch={entry.href === "/overnight" || entry.href === "/settings" ? false : undefined}
+              prefetch={entry.href === "/settings" ? false : undefined}
               aria-current={isActive ? "page" : undefined}
               className={cn(itemClass(isActive), entry.indented && "pl-6")}
             >
@@ -282,7 +283,13 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
 
   const entries: FrameEntry[] = [
     { href: "/", label: "Início", lang: true },
-    { href: "/overnight", label: "Madrugada", indented: true, lang: true },
+    {
+      href: "/overnight",
+      label: "Madrugada",
+      indented: true,
+      lang: true,
+      count: showWork ? <OvernightEntryGlyph /> : undefined,
+    },
     { href: "/all", label: "Tarefas", lang: true },
     { href: "/sprints", label: "Sprints", indented: true },
     ...workEntries,
@@ -379,7 +386,6 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                     key={entry.href}
                     ref={isActive ? stripActiveRef : undefined}
                     href={entry.href}
-                    prefetch={entry.href === "/overnight" ? false : undefined}
                     aria-current={isActive ? "page" : undefined}
                     className={stripItemClass(isActive)}
                   >

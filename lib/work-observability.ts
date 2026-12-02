@@ -159,7 +159,7 @@ export function describeObservabilityMonitor(monitor: { id: number; state: strin
   return { text, state: monitor.state, tone: "text", weight: "regular" };
 }
 
-interface IndexedSource<R> {
+export interface IndexedSource<R> {
   source: ObservabilitySource<R> | null;
   byService: Map<string, R>;
 }
@@ -170,7 +170,7 @@ interface IndexedSource<R> {
  * record dropped, an `ok` source read as `partial`), so a summary that still
  * carries a repeat is worded like one whose reader caught it.
  */
-function indexSource<R extends { service: string }>(
+export function indexSource<R extends { service: string }>(
   source: ObservabilitySource<R> | null | undefined,
 ): IndexedSource<R> {
   const byService = new Map<string, R>();
@@ -199,7 +199,7 @@ function indexSource<R extends { service: string }>(
 }
 
 /** The table's services: the union of the three, in the order logs, APM, monitors. */
-function unionOfServices(...maps: Map<string, unknown>[]): string[] {
+export function unionOfServices(...maps: Map<string, unknown>[]): string[] {
   const seen = new Set<string>();
   for (const map of maps) {
     for (const service of map.keys()) seen.add(service);
@@ -246,11 +246,30 @@ function emptyFor(blocks: readonly ObservabilityBlock[], total: number, query: s
   return describeWorkEmptyBlock(status, { total, filter: query ?? undefined });
 }
 
-/** Build the whole screen from the three sources, as Rules table G says. */
-export function buildObservabilityView(
+export interface JoinedObservabilityRow {
+  service: string;
+  log: ObservabilityLogRecord | undefined;
+  apm: ObservabilityApmRecord | undefined;
+  monitors: ObservabilityMonitorRecord | undefined;
+}
+
+export interface JoinedObservability {
+  logs: IndexedSource<ObservabilityLogRecord>;
+  apm: IndexedSource<ObservabilityApmRecord>;
+  monitors: IndexedSource<ObservabilityMonitorRecord>;
+  blocks: ObservabilityBlock[];
+  rows: JoinedObservabilityRow[];
+}
+
+/**
+ * Join the three observability sources by service in logs, APM, monitors
+ * order, deduplicating each source through `indexSource` so a repeated service
+ * makes its source incomplete.
+ */
+export function joinObservabilitySources(
   sources: ObservabilitySources,
-  options: ObservabilityViewOptions = {},
-): ObservabilityView {
+  options: { historical?: boolean } = {},
+): JoinedObservability {
   const logs = indexSource(sources.logs);
   const apm = indexSource(sources.apm);
   const monitors = indexSource(sources.monitors);
@@ -261,30 +280,43 @@ export function buildObservabilityView(
     { id: "apm", name: BLOCK_NAMES.apm, status: statusOf(apm) },
     { id: "monitors", name: BLOCK_NAMES.monitors, status: statusOf(monitors) },
   ];
+  const rows: JoinedObservabilityRow[] = unionOfServices(logs.byService, apm.byService, monitors.byService).map(
+    (service) => ({
+      service,
+      log: logs.byService.get(service),
+      apm: apm.byService.get(service),
+      monitors: monitors.byService.get(service),
+    }),
+  );
+  return { logs, apm, monitors, blocks, rows };
+}
+
+/** Build the whole screen from the three sources, as Rules table G says. */
+export function buildObservabilityView(
+  sources: ObservabilitySources,
+  options: ObservabilityViewOptions = {},
+): ObservabilityView {
+  const { monitors, blocks, rows: joinedRows } = joinObservabilitySources(sources, options);
   const [logsStatus, apmStatus, monitorsStatus] = blocks.map((block) => block.status);
 
-  const allRows: ObservabilityRow[] = unionOfServices(logs.byService, apm.byService, monitors.byService).map(
-    (service) => {
-      const log = logs.byService.get(service);
-      const apmRecord = apm.byService.get(service);
-      const marks = (monitors.byService.get(service)?.monitors ?? []).map(describeObservabilityMonitor);
-      return {
-        service,
-        errorsLastHour: typeof log?.errors_last_hour === "number" ? String(log.errors_last_hour) : WORK_DASH,
-        deltaD1: formatObservabilityDelta(log?.errors_last_hour, log?.errors_d1),
-        deltaD7: formatObservabilityDelta(log?.errors_last_hour, log?.errors_d7),
-        latencyP95: formatObservabilityLatency(apmRecord),
-        errorRate: formatObservabilityErrorRate(apmRecord),
-        monitors: marks,
-        monitorsText: monitorsTextFor(marks, monitors, monitorsStatus),
-        historical: {
-          logs: logsStatus.isHistorical,
-          apm: apmStatus.isHistorical,
-          monitors: monitorsStatus.isHistorical,
-        },
-      };
-    },
-  );
+  const allRows: ObservabilityRow[] = joinedRows.map(({ service, log, apm: apmRecord, monitors: monitorsRecord }) => {
+    const marks = (monitorsRecord?.monitors ?? []).map(describeObservabilityMonitor);
+    return {
+      service,
+      errorsLastHour: typeof log?.errors_last_hour === "number" ? String(log.errors_last_hour) : WORK_DASH,
+      deltaD1: formatObservabilityDelta(log?.errors_last_hour, log?.errors_d1),
+      deltaD7: formatObservabilityDelta(log?.errors_last_hour, log?.errors_d7),
+      latencyP95: formatObservabilityLatency(apmRecord),
+      errorRate: formatObservabilityErrorRate(apmRecord),
+      monitors: marks,
+      monitorsText: monitorsTextFor(marks, monitors, monitorsStatus),
+      historical: {
+        logs: logsStatus.isHistorical,
+        apm: apmStatus.isHistorical,
+        monitors: monitorsStatus.isHistorical,
+      },
+    };
+  });
 
   const rows = filterRecords(allRows, options.query, observabilitySearchFields);
   return {
