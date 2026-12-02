@@ -14,7 +14,7 @@ import {
 // The five values of the daily table. `ok` and `not_expected` are evidenced by the
 // fixtures and the contract's mapping table; the other three are this bead's decision,
 // reported as such, because the plan names the count but not the values.
-export const DAY_STATUSES = ["ok", "partial", "failed", "not_expected", "running"] as const;
+export const DAY_STATUSES = ["ok", "late", "not_run", "failed", "not_expected"] as const;
 export type DayStatus = (typeof DAY_STATUSES)[number];
 
 export interface DailyLoadSummary {

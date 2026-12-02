@@ -1139,6 +1139,14 @@ function pureCases() {
       assert.equal(result.ok, true, 'daily_load variant reads');
       return result.snapshot.daily_load;
     };
+    // The collector's five verdicts, as the daily table of the contract lists them.
+    for (const status of ['ok', 'late', 'not_run', 'failed', 'not_expected']) {
+      const kept = readDaily((daily) => {
+        daily.summary.day_status = status;
+      });
+      assert.equal(kept.summary.day_status, status, `daily_load day_status ${status} is kept`);
+      assert.equal(kept.effectiveComplete, true, `daily_load day_status ${status} keeps the source complete`);
+    }
     const unknownStatus = readDaily((daily) => {
       daily.summary.day_status = 'weird';
     });
