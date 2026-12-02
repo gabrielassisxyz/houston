@@ -306,6 +306,22 @@ try {
     assert.equal(viaQuery.body.incident.key, reservedKey, 'reserved key as ?key=: the key travels verbatim');
   }
 
+  // searchText stops at 4,096 UTF-8 bytes on a code-point boundary, however long the
+  // description: a character of three bytes that normalisation leaves alone, 6,000 bytes of it.
+  const longDoc = JSON.parse(readFixture('snapshot-full.json'));
+  longDoc.sources.incidents.records.find((r) => r.number === 'INC00000001').detail.description = '\u6f22'.repeat(2000);
+  const longCopy = path.join(work, 'snapshot-long-description.json');
+  fs.writeFileSync(longCopy, JSON.stringify(longDoc));
+  await putConfig({ snapshotPath: longCopy, serviceNowHost: 'example.com', githubOrgs: ['org'] });
+  {
+    const { body } = await getSnapshot();
+    const cut = body.sources.incidents.records.find((r) => r.number === 'INC00000001').searchText;
+    const bytes = new TextEncoder().encode(cut).length;
+    assert.ok(bytes <= 4096, `long description: searchText fits 4,096 bytes, got ${bytes}`);
+    assert.ok(bytes > 4090, `long description: searchText is cut at the bound, not dropped, got ${bytes}`);
+    assert.ok(!cut.includes('\ufffd'), 'long description: the cut falls on a code-point boundary');
+  }
+
   console.log('PASS (server): work snapshot summary and incident detail routes');
 } finally {
   await putConfig({ snapshotPath: null, serviceNowHost: null, githubOrgs: null }).catch(() => {});
