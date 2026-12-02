@@ -27,6 +27,13 @@ try {
   await banner.waitFor();
   const small = (await banner.boundingBox()).height;
   await banner.click();
+  // Only tracker writes are off: the projects on Ajustes and the config stay editable.
+  const viewerDialog = page.getByRole("dialog", { name: "Read Only Mode", exact: true });
+  const description = await page.locator(`[id="${await viewerDialog.getAttribute("aria-describedby")}"]`).innerText();
+  assert.ok(
+    description.startsWith("Tracker writes are disabled for this browser session. App settings can still be changed."),
+    `the dialog says app settings can still be changed, saw ${JSON.stringify(description)}`,
+  );
   await page.getByRole("radio", { name: /^large$/i }).check();
   await page.getByLabel("Background color", { exact: true }).fill("#123456");
   await page.getByLabel("Text color", { exact: true }).fill("#ffffff");
