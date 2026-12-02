@@ -21,7 +21,7 @@ import { PriorityChip, OriginBadge } from "@/components/board/bead-card";
 import { CopyableId } from "@/components/copyable-id";
 import { ProjectChip } from "@/components/project-chip";
 import { ALL_PROJECT_ID, displayId, projectOf } from "@/lib/aggregate";
-import { FilterBar } from "@/components/filter-bar";
+import { FilterBar, formatSprintSubtitle, useSprintFacetData } from "@/components/filter-bar";
 import { DoneWindowSelect } from "@/components/done-window-select";
 import { useDoneWindow } from "@/hooks/use-done-window";
 import { useOrder, useSetOrder } from "@/hooks/use-order";
@@ -71,8 +71,13 @@ export function ListView() {
   const setOrder = useSetOrder(projectId);
   const orders = React.useMemo(() => orderData?.orders ?? {}, [orderData]);
 
-  const { filters, setFilters, showArchived, setShowArchived, clearFilters } =
+  const { filters, setFilters, setSprint, showArchived, setShowArchived, clearFilters } =
     useUrlFilters();
+  const sprintData = useSprintFacetData(filters.sprint, projectId);
+  const handleSelectSprint = React.useCallback(
+    (sprint: string | null) => setSprint(sprint, doneWindowDefault ?? "all"),
+    [setSprint, doneWindowDefault],
+  );
   // Derived from ALL beads (not the filtered set) so selecting one label
   // doesn't make the remaining options vanish from the dropdown.
   const labelOptions = React.useMemo(() => labelOptionsFrom(beads), [beads]);
@@ -166,14 +171,20 @@ export function ListView() {
       <header className="flex flex-shrink-0 items-center gap-3 border-b border-border bg-[var(--surface)] p-[14px_22px]">
         <div className="mr-1 flex flex-col gap-px">
           <h1 className="m-0 text-base font-[650] tracking-[-.01em]">List</h1>
-          <span className="text-[11.5px] text-[var(--text-3)]">
-            {hasManualOrder ? `${rows.length} beads · drag to set run-order` : `${rows.length} beads`}
+          <span data-testid="list-subtitle" className="text-[11.5px] text-[var(--text-3)]">
+            {filters.sprint !== null
+              ? formatSprintSubtitle(rows.length, filters.sprint, sprintData)
+              : hasManualOrder
+                ? `${rows.length} beads · drag to set run-order`
+                : `${rows.length} beads`}
           </span>
         </div>
 
         <FilterBar
           filters={filters}
           onChange={setFilters}
+          onSelectSprint={handleSelectSprint}
+          sprintData={sprintData}
           labelOptions={labelOptions}
           assigneeOptions={assigneeOptions}
           projectOptions={projectOptions}

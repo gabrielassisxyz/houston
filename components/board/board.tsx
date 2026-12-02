@@ -23,7 +23,7 @@ import { useUrlFilters } from "@/hooks/use-url-filters";
 import { useDoneWindow } from "@/hooks/use-done-window";
 import { ALL_PROJECT_ID, displayId, projectOf } from "@/lib/aggregate";
 import { isBlocked, childrenCountMap } from "@/lib/beads-view";
-import { FilterBar } from "@/components/filter-bar";
+import { FilterBar, formatSprintSubtitle, useSprintFacetData } from "@/components/filter-bar";
 import { DoneWindowSelect } from "@/components/done-window-select";
 import { matchesFilters, labelOptionsFrom, assigneeOptionsFrom, projectOptionsFrom } from "@/lib/filters";
 import {
@@ -46,7 +46,8 @@ const pointerFirstCollision: CollisionDetection = (args) => {
 };
 
 export function Board() {
-  const { beads, index, meta, humanAllowlist, openCreate, loading, projectId, readOnly } = useApp();
+  const { beads, index, meta, humanAllowlist, openCreate, loading, projectId, readOnly, doneWindowDefault } =
+    useApp();
   const hasManualOrder = projectId !== ALL_PROJECT_ID;
   const setStatus = useSetStatus();
   const { data: orderData } = useOrder(projectId, hasManualOrder);
@@ -55,9 +56,14 @@ export function Board() {
   const sortMode: BoardSortMode =
     !hasManualOrder && boardPrefs.sortMode === "manual" ? "priority" : boardPrefs.sortMode;
   const orders = React.useMemo(() => orderData?.orders ?? {}, [orderData]);
-  const { filters, setFilters, showArchived, setShowArchived, clearFilters } =
+  const { filters, setFilters, setSprint, showArchived, setShowArchived, clearFilters } =
     useUrlFilters();
   const { doneWindow, setDoneWindow, inWindow } = useDoneWindow();
+  const sprintData = useSprintFacetData(filters.sprint, projectId);
+  const handleSelectSprint = React.useCallback(
+    (sprint: string | null) => setSprint(sprint, doneWindowDefault ?? "all"),
+    [setSprint, doneWindowDefault],
+  );
   // Derived from ALL beads (not the filtered set) so selecting one label
   // doesn't make the remaining options vanish from the dropdown.
   const labelOptions = React.useMemo(() => labelOptionsFrom(beads), [beads]);
@@ -188,21 +194,29 @@ export function Board() {
       <header className="flex flex-shrink-0 items-center gap-3 border-b border-border bg-[var(--surface)] p-[14px_22px]">
         <div className="mr-1 flex flex-col gap-px">
           <h1 className="m-0 text-base font-[650] tracking-[-.01em]">Board</h1>
-          <span className="text-[11.5px] text-[var(--text-3)]">
-            {visible.length} beads
-            {projectId === ALL_PROJECT_ID ? (
-              " · live from every project"
-            ) : meta?.kind === "br" ? (
-              <> · live from <span className="font-mono">br</span></>
-            ) : meta?.kind === "bd" ? (
-              <> · live from <span className="font-mono">bd list</span></>
-            ) : null}
+          <span data-testid="board-subtitle" className="text-[11.5px] text-[var(--text-3)]">
+            {filters.sprint !== null ? (
+              formatSprintSubtitle(visible.length, filters.sprint, sprintData)
+            ) : (
+              <>
+                {visible.length} beads
+                {projectId === ALL_PROJECT_ID ? (
+                  " · live from every project"
+                ) : meta?.kind === "br" ? (
+                  <> · live from <span className="font-mono">br</span></>
+                ) : meta?.kind === "bd" ? (
+                  <> · live from <span className="font-mono">bd list</span></>
+                ) : null}
+              </>
+            )}
           </span>
         </div>
 
         <FilterBar
           filters={filters}
           onChange={setFilters}
+          onSelectSprint={handleSelectSprint}
+          sprintData={sprintData}
           labelOptions={labelOptions}
           assigneeOptions={assigneeOptions}
           projectOptions={projectOptions}

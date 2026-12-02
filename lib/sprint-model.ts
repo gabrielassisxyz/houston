@@ -50,25 +50,96 @@ export function sprintLabel(id: string): string {
   return `${SPRINT_PREFIX}${id}`;
 }
 
+export function isSprintLabel(label: string): boolean {
+  return label.startsWith(SPRINT_PREFIX);
+}
+
 export function sprintIdsOf(labels: readonly string[]): string[] {
-  return labels.filter((l) => l.startsWith(SPRINT_PREFIX)).map((l) => l.slice(SPRINT_PREFIX.length));
+  return labels.filter(isSprintLabel).map((l) => l.slice(SPRINT_PREFIX.length));
 }
 
 /** The board of every project narrowed to one sprint, with its closed beads shown too. */
 export function sprintBoardHref(id: string): string {
   const params = new URLSearchParams();
-  params.append("label", sprintLabel(id));
-  params.append("done", "all");
+  params.set("sprint", id);
+  params.set("done", "all");
   return `/all?${params.toString()}`;
 }
 
 /**
- * The sprint a label filter narrows a page to: one label, and it is a sprint's. With a second
- * label beside it the page shows more than that sprint, so it is no sprint view.
+ * Legacy sprint-link recognition: a sole `sprint:<id>` label with a non-empty id.
+ * Used when reading old `?label=sprint:<id>` links before rewriting them to `sprint=`.
  */
 export function sprintIdOfFilter(labels: readonly string[]): string | null {
   if (labels.length !== 1) return null;
-  return sprintIdsOf(labels)[0] ?? null;
+  const id = sprintIdsOf(labels)[0];
+  return id || null;
+}
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** Formats a YYYY-MM-DD calendar date as "Nov 28" without timezone shifts. */
+export function formatShortDate(ymd: string): string {
+  const [, m, d] = ymd.split("-").map(Number);
+  if (!m || !d || m < 1 || m > 12) return ymd;
+  return `${SHORT_MONTHS[m - 1]} ${d}`;
+}
+
+export interface SprintPointTotals {
+  done: number;
+  committed: number;
+}
+
+/** Sums committed and closed points for one sprint across every given bead. */
+export function sprintPointsOf(
+  sprintId: string,
+  beads: readonly { status: string; labels?: readonly string[] }[],
+): SprintPointTotals {
+  const label = sprintLabel(sprintId);
+  let committed = 0;
+  let done = 0;
+  for (const b of beads) {
+    const labels = b.labels ?? [];
+    if (!labels.includes(label)) continue;
+    const pts = pointsOf(labels);
+    committed += pts;
+    if (b.status === "closed") done += pts;
+  }
+  return { done, committed };
+}
+
+/** Formats a sprint's points for the board menu and toolbar subtitle. */
+export function formatSprintPoints(
+  sprint: Sprint,
+  live: SprintPointTotals | null,
+  partial: boolean,
+): string {
+  if (sprint.state === "closed") {
+    if (!sprint.summary) return "figures not recorded";
+    const done = sprint.summary.done.reduce((sum, b) => sum + b.points, 0);
+    const planned = sprint.summary.plannedPoints;
+    return `${done} of ${planned} ${planned === 1 ? "pt" : "pts"}`;
+  }
+  if (live === null) return "…";
+  if (sprint.state === "planned") {
+    if (partial) return `${live.committed}+ pts`;
+    return `${live.committed} ${live.committed === 1 ? "pt" : "pts"}`;
+  }
+  if (partial) return `${live.done}+ of ${live.committed}+ pts`;
+  return `${live.done} of ${live.committed} ${live.committed === 1 ? "pt" : "pts"}`;
 }
 
 export function sizeOf(labels: readonly string[]): Size | null {
