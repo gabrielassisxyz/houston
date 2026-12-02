@@ -14,8 +14,9 @@ export interface WorkEntryCountProps {
  * A frame entry's count filled from the snapshot hook and worded by Rules
  * table A. Reads capabilities strictly through the frame's context (inside
  * `useWorkSnapshot`), so it never adds a second `["capabilities"]`
- * subscription. Mounted only by entries that carry a count; no entry mounts
- * it yet, so the frame sends no `/api/work/snapshot` request.
+ * subscription. Mounted only by entries that carry a count, and only work
+ * entries do, so the frame sends no `/api/work/snapshot` request while
+ * `work` is off.
  */
 export function WorkEntryCount({ sourceKey, testId }: WorkEntryCountProps) {
   const snapshot = useWorkSnapshot();

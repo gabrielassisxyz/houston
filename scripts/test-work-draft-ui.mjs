@@ -295,10 +295,11 @@ try {
     "task draft text also survived the frame refetch",
   );
 
-  // Verify the page made NO API request of its own (only /api/capabilities and /api/viewer-mode from the frame).
+  // Verify the page made NO API request of its own. The frame reads /api/capabilities and
+  // /api/viewer-mode, and the snapshot for the Incidentes entry's count; none of those is the page's.
   step = "no page-owned API request";
   const pageRequests = state.requests.filter(
-    (r) => r !== "GET /api/capabilities" && r !== "GET /api/viewer-mode",
+    (r) => r !== "GET /api/capabilities" && r !== "GET /api/viewer-mode" && r !== "GET /api/work/snapshot",
   );
   assert.deepEqual(
     pageRequests,
