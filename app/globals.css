@@ -48,6 +48,7 @@
   --color-text: var(--text);
   --color-text-2: var(--text-2);
   --color-text-3: var(--text-3);
+  --color-alert: var(--alert);
 
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
@@ -76,6 +77,7 @@
   --brand: #6d5ef0;
   --brand-2: #5546e0;
   --brand-weak: #efedfd;
+  --alert: oklch(0.55 0.2 28);
   --shadow: 0 1px 2px rgba(20, 20, 30, 0.05), 0 1px 1px rgba(20, 20, 30, 0.04);
   --shadow-lg: 0 12px 32px -8px rgba(20, 20, 40, 0.18), 0 4px 12px -4px rgba(20, 20, 40, 0.1);
   --drawer: #ffffff;
@@ -123,6 +125,7 @@
   --brand: #8b7cf8;
   --brand-2: #9c8ffa;
   --brand-weak: #211d3a;
+  --alert: oklch(0.74 0.159 32);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-lg: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
   --drawer: #141417;
@@ -176,6 +179,7 @@ html[data-theme="dracula"] {
   --brand: #bd93f9;
   --brand-2: #caa9fa;
   --brand-weak: #343352;
+  --alert: oklch(0.74 0.159 32);
   --drawer: #21222c;
   --primary-foreground: #282a36;
   --input: #44475a;
@@ -194,6 +198,7 @@ html[data-theme="nord"] {
   --brand: #88c0d0;
   --brand-2: #8fbcbb;
   --brand-weak: #2f3b41;
+  --alert: oklch(0.77 0.13 32);
   --drawer: #2b303b;
   --primary-foreground: #2e3440;
   --input: #3b4252;
@@ -212,6 +217,7 @@ html[data-theme="solarized-dark"] {
   --brand: #268bd2;
   --brand-2: #2aa198;
   --brand-weak: #073642;
+  --alert: oklch(0.74 0.159 32);
   --drawer: #002129;
   --primary-foreground: #002b36;
   --input: #0e4d5e;
@@ -230,6 +236,7 @@ html[data-theme="gruvbox-dark"] {
   --brand: #fabd2f;
   --brand-2: #fe8019;
   --brand-weak: #3c3530;
+  --alert: oklch(0.74 0.159 32);
   --drawer: #1d2021;
   --primary-foreground: #282828;
   --input: #504945;
@@ -248,6 +255,7 @@ html[data-theme="tokyo-night"] {
   --brand: #7aa2f7;
   --brand-2: #bb9af7;
   --brand-weak: #24283b;
+  --alert: oklch(0.74 0.159 32);
   --drawer: #16161e;
   --primary-foreground: #1a1b26;
   --input: #292e42;
@@ -266,6 +274,7 @@ html[data-theme="catppuccin-mocha"] {
   --brand: #cba6f7;
   --brand-2: #b4befe;
   --brand-weak: #2b2640;
+  --alert: oklch(0.74 0.159 32);
   --drawer: #181825;
   --primary-foreground: #1e1e2e;
   --input: #313244;
@@ -284,6 +293,7 @@ html[data-theme="rose-pine"] {
   --brand: #c4a7e7;
   --brand-2: #ebbcba;
   --brand-weak: #2a2440;
+  --alert: oklch(0.74 0.159 32);
   --drawer: #16141f;
   --primary-foreground: #191724;
   --input: #26233a;
