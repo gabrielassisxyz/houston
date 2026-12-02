@@ -290,7 +290,8 @@ try {
     "GitHub Actions e PRs dos oito repositórios configurados: o que está parado, o que quebra o gitflow, o que falhou. O estado das CHGs não é consultado.",
     { exact: true },
   ).waitFor();
-  assert.equal(await page.locator("[data-work-updated]").textContent(), "Atualizado 19/11/2026, 09:11", "header update line");
+  // The line beside Atualizar dados shows the newest last_success_at across the sources (hou-0cn.24).
+  assert.equal(await page.locator("[data-work-updated]").textContent(), "Atualizado 19/11/2026, 09:10", "header update line");
   assert.equal(await page.locator("[data-work-header-actions]").count(), 1, "the header keeps a place for the refresh control");
   assert.equal(await page.getByRole("textbox").count(), 0, "no filter box on this screen");
   assert.equal(await statusLabel().textContent(), "● Coleta completa", "complete label");
@@ -462,7 +463,8 @@ try {
   // --- No generated_at: ages from the source's last success ---
   step = "no generated_at";
   await openScreen("noGenerated");
-  assert.equal(await page.locator("[data-work-updated]").count(), 0, "no update line in the header without generated_at");
+  // The line beside Atualizar dados reads the sources' last_success_at, not generated_at (hou-0cn.24).
+  assert.equal(await page.locator("[data-work-updated]").count(), 1, "the update line stays without generated_at");
   assert.deepEqual(
     (await cells("waiting")).map((row) => row[2]),
     ["21 d", "12 d", DASH],

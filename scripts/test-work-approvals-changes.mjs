@@ -268,7 +268,8 @@ async function checkSampleDay(screen) {
   assert.equal(await page.getByRole("heading", { level: 1, name: screen.title, exact: true }).count(), 1, "title");
   await page.getByText(screen.lead, { exact: true }).waitFor();
   await page.getByText("Trabalho · ServiceNow", { exact: true }).waitFor();
-  assert.equal(await page.locator("[data-work-updated]").textContent(), "Atualizado 19/11/2026, 09:11", "header update line");
+  // The line beside Atualizar dados shows the newest last_success_at across the sources (hou-0cn.24).
+  assert.equal(await page.locator("[data-work-updated]").textContent(), "Atualizado 19/11/2026, 09:10", "header update line");
   assert.equal(await filterBox().getAttribute("placeholder"), "Número, tipo, descrição, responsável...", "filter placeholder");
   assert.equal(await statusLabel().textContent(), "● Coleta completa", "complete label");
   assert.equal(await page.locator("[data-work-status-time]").textContent(), "Última atualização 19/11/2026, 09:10", "last update");

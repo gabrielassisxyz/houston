@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import type { WorkSnapshotResult } from "@/hooks/use-work-snapshot";
-import { formatWorkInstant } from "./work-format";
+import { WorkRefreshControl } from "./work-refresh-control";
 
 const UNCONFIGURED_TITLE = "A área de trabalho não está configurada.";
 const UNCONFIGURED_HINT = "Defina snapshotPath no arquivo de configuração e reinicie o Houston.";
@@ -41,14 +41,13 @@ export function WorkScreen({ label, children }: { label: string; children: React
 }
 
 /**
- * The page header: where the data comes from, when the snapshot was written
- * and the place the refresh control goes into (`actions`), then the title,
- * the lead or, on a screen whose title carries its source's state, the line
- * in its place (`meta`), and the filter box when the screen has one.
+ * The page header: where the data comes from, the refresh control with its
+ * line (every screen that uses this header has it) and any other `actions`,
+ * then the title, the lead or, on a screen whose title carries its source's
+ * state, the line in its place (`meta`), and the filter box when the screen has one.
  */
 export function WorkPageHeader({
   crumb,
-  generatedAt,
   actions,
   title,
   lead,
@@ -56,7 +55,8 @@ export function WorkPageHeader({
   filter,
 }: {
   crumb: string;
-  generatedAt: string | null | undefined;
+  /** Unused: the line beside the refresh control reads the snapshot itself. Kept for the screens that still pass it. */
+  generatedAt?: string | null;
   actions?: React.ReactNode;
   /** Absent on a page whose own content carries the heading, as the incident detail does. */
   title?: string;
@@ -64,17 +64,12 @@ export function WorkPageHeader({
   meta?: React.ReactNode;
   filter?: React.ReactNode;
 }) {
-  const updated = formatWorkInstant(generatedAt);
   return (
     <header className="flex flex-col gap-[26px]">
       <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
         <div className="font-mono text-[11px] uppercase tracking-[0.06em] text-[var(--text-2)]">{crumb}</div>
         <div data-work-header-actions className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-          {updated !== null ? (
-            <span data-work-updated className="text-[12.5px] text-[var(--text-2)]">
-              Atualizado {updated}
-            </span>
-          ) : null}
+          <WorkRefreshControl />
           {actions}
         </div>
       </div>

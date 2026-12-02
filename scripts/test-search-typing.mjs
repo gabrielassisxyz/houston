@@ -33,9 +33,12 @@ try {
   await page.waitForFunction(() => new URL(location.href).searchParams.get('q') === 'abc');
   await page.goBack();
   await page.waitForFunction(() => !new URL(location.href).searchParams.get('q'));
+  // Back moves the URL at once; the input follows when the router commits the traversal.
+  await page.waitForFunction(want => document.querySelector('input[data-search]')?.value === want, '');
   assert.equal(await input.inputValue(), '', `${view}: Back clears the typed search`);
   await page.goForward();
   await page.waitForFunction(() => new URL(location.href).searchParams.get('q') === 'abc');
+  await page.waitForFunction(want => document.querySelector('input[data-search]')?.value === want, 'abc');
   assert.equal(await input.inputValue(), 'abc', `${view}: Forward restores it`);
   await page.getByTitle('Clear all filters', { exact: true }).click();
   await page.waitForFunction(() => !new URL(location.href).searchParams.get('q'));
