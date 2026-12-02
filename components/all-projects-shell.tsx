@@ -148,17 +148,21 @@ function missingMessage(id: string, failed: FailedProject[]): string {
  * The drawer's trail of opened beads, seeded from `?bead=` and kept in step with it.
  * Ids are the namespaced ones; a bead that is not in the list (deleted, or its project
  * failed) opens nothing, but stays in the trail until a response settles whether it exists.
+ *
+ * The seed comes from `useSearchParams()` rather than `window.location`: on a client
+ * navigation Next.js renders the incoming route in a transition before it updates
+ * `window.location`, so a `useState` initializer reading `window.location.search` sees the
+ * previous page's address (no `?bead=`), and the sync effect below then strips `?bead=`
+ * from the new address. `useSearchParams()` is re-rendered with the incoming address,
+ * so it holds the new `?bead=` during that same transition.
  */
 function useDetailTrail(
   index: Map<string, Bead>,
   loaded: boolean,
   failed: FailedProject[],
+  initialBead: string | null,
 ) {
-  const [stack, setStack] = React.useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    const seed = new URLSearchParams(window.location.search).get("bead");
-    return seed ? [seed] : [];
-  });
+  const [stack, setStack] = React.useState<string[]>(() => (initialBead ? [initialBead] : []));
   const rawOpenId = stack.length ? stack[stack.length - 1] : null;
   const openId = rawOpenId && loaded && !index.has(rawOpenId) ? null : rawOpenId;
   const toasted = React.useRef<string | null>(null);
@@ -243,7 +247,12 @@ export function AllProjectsShell() {
   const failed = React.useMemo<FailedProject[]>(() => data?.meta.failed ?? [], [data]);
   const projects = React.useMemo<ProjectSummary[]>(() => data?.meta.projects ?? [], [data]);
   const loaded = !isLoading && !error && !!data;
-  const trail = useDetailTrail(index, loaded, failed);
+  // The initial `?bead=` from the router, not from `window.location` (see useDetailTrail).
+  // Read during render: the seed is safe to hydrate with because the drawer's open state
+  // also depends on the bead being present in `index`, and react-query has no SSR prefetch
+  // here, so server and first client render both see an empty index and render closed.
+  const initialBead = searchParams.get("bead");
+  const trail = useDetailTrail(index, loaded, failed, initialBead);
   const { open: openTrail, push: pushTrail, close: closeTrail } = trail;
   const [selectedBeadId, selectBead] = React.useState<string | null>(null);
   const [focusEpic, setFocusEpic] = React.useState<{ id: string; nonce: number } | null>(null);
