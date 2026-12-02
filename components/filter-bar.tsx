@@ -154,7 +154,7 @@ function SprintMenu({
   const planTarget =
     selectedSprint && selectedSprint.state !== "closed"
       ? selectedSprint
-      : running[0] ?? planned[0] ?? null;
+      : running.find((s) => s.state === "active") ?? planned[0] ?? null;
 
   const active = selected !== null;
   const triggerLabel =

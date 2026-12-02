@@ -283,7 +283,7 @@ async function dragTo(id, point) {
       (await page.evaluate(() => {
         for (const section of document.querySelectorAll("section")) {
           if (section.querySelector("span.font-semibold")?.textContent === "In Progress") {
-            return section.dataset.dropTarget === "true" || section.className.includes("border-[var(--brand)]") || true;
+            return section.querySelector('[class*="outline-dashed"]') !== null;
           }
         }
         return false;
@@ -345,6 +345,8 @@ try {
     (await menu().getByRole("link", { name: /^Plan / }).getAttribute("href"))?.startsWith("/sprints/"),
     "Plan <sprint> link points to sprint page",
   );
+  // With no sprint chosen, Plan goes to the active sprint, never to one that is closing.
+  assert.equal((await menu().getByRole("link", { name: /^Plan / }).innerText()).trim(), "Plan Running", "Plan targets the active sprint");
 
   step = "picking active sprint widens Done in one Back-able entry, narrows Board and List";
   await option(ACTIVE_ID).click();
