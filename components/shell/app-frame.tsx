@@ -16,6 +16,14 @@ interface FrameEntry {
   label: string;
   indented?: boolean;
   lang?: boolean;
+  /**
+   * Count slot, worded by Rules table A through
+   * `components/shell/frame-entry-count.tsx`. Future screens pass
+   * `<WorkEntryCount sourceKey="..." />` here; no entry passes one yet, so
+   * the frame mounts no snapshot hook and sends no `/api/work/snapshot`
+   * request.
+   */
+  count?: React.ReactNode;
 }
 
 function isBoardArea(pathname: string | null): boolean {
@@ -45,7 +53,7 @@ const itemClass = (active: boolean) =>
 
 const stripItemClass = (active: boolean) =>
   cn(
-    "flex flex-none items-center whitespace-nowrap rounded-[9px] px-[10px] py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]",
+    "flex flex-none items-center gap-[6px] whitespace-nowrap rounded-[9px] px-[10px] py-2 text-[13.5px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand)]",
     active
       ? "bg-[var(--brand-weak)] font-semibold text-[var(--brand)]"
       : "font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]",
@@ -132,6 +140,7 @@ function FrameWideNav({
               className={cn(itemClass(isActive), entry.indented && "pl-6")}
             >
               <span className="flex-1">{entry.label}</span>
+              {entry.count ?? null}
             </Link>
           );
         })}
@@ -150,6 +159,7 @@ function FrameWideNav({
                   className={cn(itemClass(isActive), entry.indented && "pl-6")}
                 >
                   <span className="flex-1">{entry.label}</span>
+                  {entry.count ?? null}
                 </Link>
               );
             })}
@@ -340,7 +350,8 @@ export function AppFrame({ children }: { children: React.ReactNode }) {
                     aria-current={isActive ? "page" : undefined}
                     className={stripItemClass(isActive)}
                   >
-                    {entry.label}
+                    <span>{entry.label}</span>
+                    {entry.count ?? null}
                   </Link>
                 );
               })}
