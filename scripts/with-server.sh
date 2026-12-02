@@ -21,6 +21,14 @@
 #                     full Chromium binary creates a unix socket under TMPDIR and aborts with
 #                     "Socket path too long" past 108 bytes, which Playwright reports only as
 #                     "Target page, context or browser has been closed".
+#   SCOTTY_TEST_CONFIG
+#                     optional path of a config file, copied with mode 0600 into the server's
+#                     own config directory before the server starts. The server reads its
+#                     config once, and some keys (the collection token) no route can set, so a
+#                     test that needs one seeds it here. Unset, the server starts with no file.
+#
+# The command also runs with SCOTTY_TEST_CONFIG_HOME, the server's XDG_CONFIG_HOME: its config
+# file is houston/config.json there and its log is server.log.
 #   PLAYWRIGHT_BROWSERS_PATH
 #                     where Playwright looks for browsers. When it is unset and a system
 #                     Chromium is on PATH, this script points Playwright at that binary (see
@@ -71,6 +79,14 @@ if ss -ltnH "sport = :$port" 2>/dev/null | grep -q .; then
 fi
 
 cfg=$(mktemp -d -p "$scratch" cfg-XXXXXX)
+if [ -n "${SCOTTY_TEST_CONFIG:-}" ]; then
+    if [ ! -f "$SCOTTY_TEST_CONFIG" ]; then
+        echo "with-server: SCOTTY_TEST_CONFIG names no file: $SCOTTY_TEST_CONFIG" >&2
+        exit 2
+    fi
+    mkdir -p "$cfg/houston"
+    cp "$SCOTTY_TEST_CONFIG" "$cfg/houston/config.json" && chmod 600 "$cfg/houston/config.json" || exit 2
+fi
 XDG_CONFIG_HOME="$cfg" npm run start -- --port "$port" --hostname 127.0.0.1 \
     >"$cfg/server.log" 2>&1 &
 server=$!
@@ -95,7 +111,7 @@ if [ "$ready" != 1 ]; then
 fi
 
 echo "with-server: server up on 127.0.0.1:$port (log: $cfg/server.log)"
-SCOTTY_TEST_URL="http://127.0.0.1:$port" "$@"
+SCOTTY_TEST_URL="http://127.0.0.1:$port" SCOTTY_TEST_CONFIG_HOME="$cfg" "$@"
 rc=$?
 echo "with-server: command exited $rc"
 exit "$rc"
