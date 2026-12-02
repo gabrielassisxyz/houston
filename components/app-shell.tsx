@@ -2,7 +2,6 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { type BeadType } from "@/lib/schema";
-import Link from "next/link";
 import { useBeads } from "@/hooks/use-beads";
 import { useBeadsStream } from "@/hooks/use-beads-stream";
 import { useLastView } from "@/hooks/use-last-view";
@@ -24,6 +23,8 @@ import { BeadDetailDrawer } from "@/components/bead-detail-drawer";
 import { CreateBeadModal } from "@/components/create-bead-modal";
 import { KeyboardLayer } from "@/components/keyboard-layer";
 import { NotificationWatcher } from "@/components/notification-watcher";
+import { Sidebar } from "@/components/sidebar";
+import { useHydrated } from "@/components/shell/frame-capabilities";
 import { useViewerMode } from "@/hooks/use-viewer-mode";
 import { useNotificationActivation } from "@/hooks/use-notifications";
 
@@ -62,11 +63,15 @@ export function AppShell({ projectId }: { projectId: string }) {
   const { data, isLoading, error } = useBeads(projectId);
   // Live push: refetch the moment this project's .beads/ mutates, instead of
   // waiting for the fallback poll interval.
-  useBeadsStream(projectId);
+  const { live } = useBeadsStream(projectId);
   const beads = React.useMemo(() => data?.beads ?? [], [data]);
   const index = React.useMemo(() => makeIndex(beads), [beads]);
+  const hydrated = useHydrated();
   const viewerMode = useViewerMode();
-  const readOnly = viewerMode.data?.readOnly ?? true;
+  // AppFrame mounts ReadOnlyBanner above this page's Suspense boundary, so the
+  // viewer-mode query can resolve before this tree hydrates. Match SSR's
+  // read-only default until hydration finishes.
+  const readOnly = hydrated ? (viewerMode.data?.readOnly ?? true) : true;
   // Preserve the requested link until a successful response establishes whether
   // the bead exists. A network error must not erase a valid bookmark.
   const loaded = !isLoading && !error && !!data;
@@ -200,19 +205,14 @@ export function AppShell({ projectId }: { projectId: string }) {
       }}
     >
       <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground text-sm">
-        <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden min-[900px]:flex-row">
+        <Sidebar view={view} onView={setView} kind={data?.meta?.kind} projectId={projectId} live={live} />
         <main className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {errorMessage && view !== "settings" ? (
             <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-md rounded-lg border border-destructive/40 bg-destructive/5 p-6 text-center">
                 <p className="text-sm font-medium text-destructive">Couldn’t open this project</p>
                 <p className="mt-2 text-sm text-muted-foreground">{errorMessage}</p>
-                <Link
-                  href="/"
-                  className="mt-4 inline-block rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
-                >
-                  ← Back to projects
-                </Link>
               </div>
             </div>
           ) : (

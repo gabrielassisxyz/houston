@@ -72,8 +72,8 @@ Re-running `scripts/install-services.sh` is idempotent and preserves an existing
 launchctl print "gui/$(id -u)/houston.hub"
 ```
 
-Open `http://127.0.0.1:3300` in your browser. Before registering any repository, only the built-in
-Demo project appears (not the Houston checkout itself).
+Open `http://127.0.0.1:3300` in your browser. Before registering any repository, the project list is
+empty (not the Houston checkout itself).
 
 To test a clean restart and verify the child process is replaced:
 
