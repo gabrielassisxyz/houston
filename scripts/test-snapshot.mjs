@@ -14,6 +14,8 @@ import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
 const fixtureText = fs.readFileSync(new URL('./fixtures/snapshot-v1.json', import.meta.url), 'utf8');
+const fullFixtureText = fs.readFileSync(new URL('./fixtures/snapshot-full.json', import.meta.url), 'utf8');
+const keysFixtureText = fs.readFileSync(new URL('./fixtures/snapshot-keys.json', import.meta.url), 'utf8');
 
 // Memoized by name, so every `./config` import of one process is the same module and the
 // `saveConfig` a case calls is the one lib/snapshot.ts reads. esModuleInterop, because without it
@@ -94,13 +96,17 @@ function pureCases() {
   {
     const parsed = format.parseSnapshot(fixtureText);
     assert.equal(parsed.ok, true, 'the fixture parses from its text');
+    assert.equal(snapshot.generated_at, '2026-11-20T12:01:00+00:00', 'fixture: generated_at is kept');
     for (const key of TICKETS) {
       const source = ticketSource(snapshot, key);
       assert.equal(source.dropped, 0, `fixture: no ${key} record is dropped`);
       assert.equal(source.effectiveStatus, 'ok', `fixture: ${key} is ok`);
     }
     assert.equal(ticketSource(snapshot, 'work_tracker_stories').records[0].sprint, 'sprint-a', 'a story keeps its sprint');
+    assert.equal(snapshot.approvals.dropped, 0, 'fixture: no approval record is dropped');
     assert.equal(snapshot.approvals.records.length, 3, 'fixture: every approval reads');
+    assert.equal(snapshot.pipeline.dropped, 0, 'fixture: no pipeline record is dropped');
+    assert.equal(snapshot.pipeline.records.length, 6, 'fixture: every pipeline record reads');
   }
 
   // Freshness, one value from each of three envelopes of the fixture.
@@ -330,8 +336,10 @@ function pureCases() {
     assert.deepEqual(waiting.existing_prs, [201], 'a run keeps its existing pull requests');
     assert.equal(byKey('run:org/repo-b:102').head, null, 'a run with no head parses');
     assert.deepEqual(byKey('pr:org/repo-a:201').anomalies, ['stale_release'], 'a pull request parses');
+    assert.equal(byKey('pr:org/repo-a:201').author, 'human', 'a pull request keeps a known author classification');
     const repoIssue = byKey('issue:org/repo-b:pulls');
-    assert.equal(repoIssue.run_id, null, 'a repository-level issue parses with run_id null');
+    assert.equal(repoIssue.run_id, undefined, 'a repository-level issue with run_id null reads it as absent');
+    assert.ok(!('run_id' in repoIssue), 'a repository-level issue omits run_id when null');
     assert.equal(repoIssue.repo, 'org/repo-b', 'a repository-level issue keeps its repo');
     assert.equal(byKey('issue:org/repo-a:annotations:101').run_id, 101, 'a run-level issue parses with its run_id');
     const budget = byKey('issue:budget');
@@ -365,16 +373,13 @@ function pureCases() {
     dropped('a repository issue with a limit', issue({ limit: 120 }));
     dropped('an issue with an empty part', issue({ part: '' }));
     dropped('a budget part with a repo and no limit', issue({ part: 'budget' }));
-    dropped('a budget issue with a repo', { key: 'issue:budget', kind: 'issue', part: 'budget', limit: 120, repo: 'org/repo-a' });
-    dropped('a budget issue with a run_id', { key: 'issue:budget', kind: 'issue', part: 'budget', limit: 120, run_id: null });
-    dropped('a budget issue without a limit', { key: 'issue:budget', kind: 'issue', part: 'budget' });
-    dropped('a run_id that is not an integer', issue({ run_id: 1.5 }));
+    dropped('a budget issue with a repo', { key: 'issue:budget:2', kind: 'issue', part: 'budget', limit: 120, repo: 'org/repo-a' });
+    dropped('a budget issue with a run_id', { key: 'issue:budget:2', kind: 'issue', part: 'budget', limit: 120, run_id: null });
+    dropped('a budget issue without a limit', { key: 'issue:budget:2', kind: 'issue', part: 'budget' });
     dropped('a run id of 2**53', run({ id: 2 ** 53 }));
     dropped('a run id of 0', run({ id: 0 }));
     dropped('a run id as a string', run({ id: '103' }));
     dropped('a run without conclusion', run({ conclusion: undefined }));
-    dropped('an existing pull request of 0', run({ existing_prs: [0] }));
-    dropped('a change that is not a string', run({ changes: [7] }));
     dropped('a pull request number of 2**53', {
       key: 'pr:x',
       kind: 'pr',
@@ -391,9 +396,332 @@ function pureCases() {
   {
     const noTitle = { ...validRecord('INC00000002'), title: undefined };
     assert.equal(withRecord('incidents', noTitle).tickets.incidents.dropped, 1, 'a ticket record without a title is dropped');
-    assert.equal(withRecord('work_tracker_stories', { ...validRecord('STRY00000002'), sprint: 7 }).tickets.work_tracker_stories.dropped, 1, 'a story with a sprint that is not a string is dropped');
     assert.equal(withRecord('ritms', validRecord('')).tickets.ritms.dropped, 0, 'a request item whose number is "" is kept');
     assert.equal(withRecord('approvals', validRecord('CHG00000003')).approvals.dropped, 1, 'an approval without record_type is dropped');
+  }
+
+  // Record identity: key is required, non-blank, opaque and unique inside each of the nine sources.
+  {
+    const ALL_SOURCES = [...TICKETS, 'approvals', 'pipeline'];
+    const sourceOf = (snap, name) => (name === 'approvals' ? snap.approvals : name === 'pipeline' ? snap.pipeline : snap.tickets[name]);
+    const validFor = (name, key) => {
+      if (name === 'approvals') return { ...validRecord('CHG00000090'), key, record_type: 'change_request' };
+      if (name === 'pipeline') {
+        return {
+          key,
+          kind: 'pr',
+          repo: 'org/repo-a',
+          number: 299,
+          base: 'main',
+          head: 'release/example-b',
+          anomalies: [],
+        };
+      }
+      return { ...validRecord('INC00000090'), key };
+    };
+
+    for (const name of ALL_SOURCES) {
+      const baseCount = sourceOf(snapshot, name).records.length;
+      for (const badKey of ['', '   ', '\t\n', null, 123, undefined]) {
+        const snap = variant((s) => {
+          s[name].status = 'ok';
+          s[name].complete = true;
+          const rec = validFor(name, 'placeholder');
+          if (badKey === undefined) delete rec.key;
+          else rec.key = badKey;
+          s[name].records.push(rec);
+        });
+        const src = sourceOf(snap, name);
+        assert.equal(src.dropped, 1, `${name}: key ${JSON.stringify(badKey)} drops the record`);
+        assert.equal(src.records.length, baseCount, `${name}: existing records are kept beside key ${JSON.stringify(badKey)}`);
+        assert.equal(src.effectiveComplete, false, `${name}: key ${JSON.stringify(badKey)} makes the source incomplete`);
+        assert.equal(src.effectiveStatus, 'partial', `${name}: ok source becomes partial after key ${JSON.stringify(badKey)}`);
+        assert.deepEqual(src.freshness, { state: 'partial' }, `${name}: freshness becomes partial after key ${JSON.stringify(badKey)}`);
+      }
+
+      const repeated = variant((s) => {
+        s[name].status = 'ok';
+        s[name].complete = true;
+        s[name].records.push(validFor(name, 'dup-key'), validFor(name, 'dup-key'));
+      });
+      const repSource = sourceOf(repeated, name);
+      assert.equal(repSource.dropped, 1, `${name}: a repeated key drops the second record`);
+      assert.equal(repSource.records.length, baseCount + 1, `${name}: the first record with the repeated key is kept`);
+      assert.equal(repSource.effectiveComplete, false, `${name}: a repeated key makes the source incomplete`);
+      assert.equal(repSource.effectiveStatus, 'partial', `${name}: ok source becomes partial after a repeated key`);
+      assert.deepEqual(repSource.freshness, { state: 'partial' }, `${name}: freshness becomes partial after a repeated key`);
+    }
+
+    // Uniqueness is scoped to one source: two different sources may share a key.
+    const crossSource = variant((s) => {
+      s.incidents.records.push(validFor('incidents', 'shared-key'));
+      s.changes.records.push(validFor('changes', 'shared-key'));
+    });
+    assert.equal(crossSource.tickets.incidents.dropped, 0, 'same key in another source is allowed (incidents)');
+    assert.equal(crossSource.tickets.changes.dropped, 0, 'same key in another source is allowed (changes)');
+
+    // Keys are opaque and never trimmed.
+    const opaque = variant((s) => {
+      s.incidents.records.push(
+        validFor('incidents', ' key/with spaces?a=1#b '),
+        validFor('incidents', 'opaque'),
+        validFor('incidents', 'opaque '),
+      );
+    });
+    assert.equal(opaque.tickets.incidents.dropped, 0, 'opaque keys with spaces and punctuation are distinct and kept');
+    assert.ok(
+      opaque.tickets.incidents.records.some((r) => r.key === ' key/with spaces?a=1#b '),
+      'an opaque key is kept verbatim without trimming',
+    );
+
+    // The contract-check fixture carrying one blank and one repeated incident key.
+    const keysParsed = format.parseSnapshot(keysFixtureText);
+    assert.equal(keysParsed.ok, true, 'snapshot-keys.json parses');
+    assert.equal(keysParsed.snapshot.tickets.incidents.records.length, 1, 'snapshot-keys: only the first valid incident is kept');
+    assert.equal(keysParsed.snapshot.tickets.incidents.dropped, 2, 'snapshot-keys: blank and repeated keys are both dropped');
+    assert.equal(keysParsed.snapshot.tickets.incidents.effectiveComplete, false, 'snapshot-keys: incidents is incomplete');
+    assert.equal(keysParsed.snapshot.tickets.incidents.effectiveStatus, 'partial', 'snapshot-keys: incidents becomes partial');
+    assert.equal(keysParsed.snapshot.tickets.changes.dropped, 0, 'snapshot-keys: changes drops nothing');
+  }
+
+  // Tolerant optional fields: absent, null, wrong type or outside a closed list reads as absent
+  // and keeps the record.
+  {
+    const basePr = (extra) => ({
+      key: 'pr:org/repo-a:202',
+      kind: 'pr',
+      repo: 'org/repo-a',
+      number: 202,
+      base: 'main',
+      head: 'release/example-b',
+      anomalies: [],
+      ...extra,
+    });
+    const baseRun = (extra) => ({
+      key: 'run:org/repo-a:104',
+      kind: 'run',
+      repo: 'org/repo-a',
+      id: 104,
+      created_at: '2026-11-20T08:00:00Z',
+      status: 'completed',
+      conclusion: 'success',
+      head: 'main',
+      ...extra,
+    });
+    const baseIssue = (extra) => ({
+      key: 'issue:org/repo-a:recent',
+      kind: 'issue',
+      repo: 'org/repo-a',
+      part: 'recent',
+      error: 'Failed.',
+      ...extra,
+    });
+
+    // Pull request author: the four contract values are kept; anything else reads as absent.
+    for (const validAuthor of ['human', 'bot', 'dependabot', 'unknown']) {
+      const snap = withRecord('pipeline', basePr({ author: validAuthor }));
+      assert.equal(snap.pipeline.dropped, 0, `pr author ${validAuthor} is kept`);
+      const pr = snap.pipeline.records.find((r) => r.key === 'pr:org/repo-a:202');
+      assert.equal(pr.author, validAuthor, `pr keeps author ${validAuthor}`);
+    }
+    const omittedPr = withRecord('pipeline', basePr({})).pipeline.records.find((r) => r.key === 'pr:org/repo-a:202');
+    for (const [label, value] of [
+      ['null', null],
+      ['wrong type (number)', 42],
+      ['wrong type (object)', { login: 'x' }],
+      ['outside closed list', 'external'],
+      ['wrong case', 'HUMAN'],
+      ['empty string', ''],
+    ]) {
+      const snap = withRecord('pipeline', basePr({ author: value }));
+      assert.equal(snap.pipeline.dropped, 0, `pr author ${label} does not drop the record`);
+      const pr = snap.pipeline.records.find((r) => r.key === 'pr:org/repo-a:202');
+      assert.equal(pr.author, undefined, `pr author ${label} reads as absent`);
+      assert.ok(!('author' in pr), `pr author ${label} is omitted from the parsed record`);
+      assert.deepEqual(pr, omittedPr, `pr author ${label} matches an omitted author`);
+    }
+
+    // Wrong types on every optional field read as absent and keep their record.
+    for (const badSprint of [null, 7, true, []]) {
+      const snap = withRecord('work_tracker_stories', { ...validRecord('STRY00000002'), sprint: badSprint });
+      assert.equal(snap.tickets.work_tracker_stories.dropped, 0, `story sprint ${JSON.stringify(badSprint)} keeps the record`);
+      const story = snap.tickets.work_tracker_stories.records.find((r) => r.key === 'key-STRY00000002');
+      assert.equal(story.sprint, undefined, `story sprint ${JSON.stringify(badSprint)} reads as absent`);
+      assert.ok(!('sprint' in story), `story sprint ${JSON.stringify(badSprint)} is omitted`);
+    }
+    for (const badChanges of [null, 'CHG00000001', 7, [7]]) {
+      const snap = withRecord('pipeline', baseRun({ changes: badChanges }));
+      assert.equal(snap.pipeline.dropped, 0, `run changes ${JSON.stringify(badChanges)} keeps the record`);
+      const run = snap.pipeline.records.find((r) => r.key === 'run:org/repo-a:104');
+      assert.equal(run.changes, undefined, `run changes ${JSON.stringify(badChanges)} reads as absent`);
+      assert.ok(!('changes' in run), `run changes ${JSON.stringify(badChanges)} is omitted`);
+    }
+    for (const badPrs of [null, '201', 201, [0], [1.5]]) {
+      const snap = withRecord('pipeline', baseRun({ existing_prs: badPrs }));
+      assert.equal(snap.pipeline.dropped, 0, `run existing_prs ${JSON.stringify(badPrs)} keeps the record`);
+      const run = snap.pipeline.records.find((r) => r.key === 'run:org/repo-a:104');
+      assert.equal(run.existing_prs, undefined, `run existing_prs ${JSON.stringify(badPrs)} reads as absent`);
+      assert.ok(!('existing_prs' in run), `run existing_prs ${JSON.stringify(badPrs)} is omitted`);
+    }
+    for (const badRunId of [null, 1.5, 0, '101', 2 ** 53]) {
+      const snap = withRecord('pipeline', baseIssue({ run_id: badRunId }));
+      assert.equal(snap.pipeline.dropped, 0, `issue run_id ${JSON.stringify(badRunId)} keeps the record`);
+      const rec = snap.pipeline.records.find((r) => r.key === 'issue:org/repo-a:recent');
+      assert.equal(rec.run_id, undefined, `issue run_id ${JSON.stringify(badRunId)} reads as absent`);
+      assert.ok(!('run_id' in rec), `issue run_id ${JSON.stringify(badRunId)} is omitted`);
+    }
+
+    // One document with null in every optional field across the reader.
+    const allNulls = variant((s, doc) => {
+      doc.generated_at = null;
+      for (const source of Object.values(s)) {
+        if (source && typeof source === 'object' && 'last_attempt_at' in source) {
+          source.last_attempt_at = null;
+          source.last_success_at = null;
+        }
+      }
+      s.work_tracker_stories.records[0].sprint = null;
+      s.pipeline.records[0].changes = null;
+      s.pipeline.records[0].existing_prs = null;
+      s.pipeline.records[2].author = null;
+      s.pipeline.records[4].run_id = null;
+    });
+    assert.equal(allNulls.generated_at, undefined, 'all-nulls: generated_at reads as absent');
+    assert.ok(!('generated_at' in allNulls), 'all-nulls: generated_at is omitted');
+    for (const key of TICKETS) {
+      assert.equal(allNulls.tickets[key].dropped, 0, `all-nulls: ${key} drops nothing`);
+      assert.equal(allNulls.tickets[key].envelope.last_attempt_at, null, `all-nulls: ${key} last_attempt_at is null`);
+      assert.equal(allNulls.tickets[key].envelope.last_success_at, null, `all-nulls: ${key} last_success_at is null`);
+    }
+    assert.equal(allNulls.tickets.work_tracker_stories.records[0].sprint, undefined, 'all-nulls: story sprint is absent');
+    assert.equal(allNulls.approvals.dropped, 0, 'all-nulls: approvals drops nothing');
+    assert.equal(allNulls.pipeline.dropped, 0, 'all-nulls: pipeline drops nothing');
+    assert.equal(allNulls.pipeline.records[0].changes, undefined, 'all-nulls: run changes is absent');
+    assert.equal(allNulls.pipeline.records[0].existing_prs, undefined, 'all-nulls: run existing_prs is absent');
+    assert.equal(allNulls.pipeline.records[2].author, undefined, 'all-nulls: pr author is absent');
+    assert.equal(allNulls.pipeline.records[4].run_id, undefined, 'all-nulls: issue run_id is absent');
+  }
+
+  // Time kinds: envelope times and generated_at require ISO 8601 with an offset; calendar dates
+  // validate real Gregorian days; instant comparison compares moments regardless of offset.
+  {
+    const badInstants = [
+      '2026-11-20T12:00:00',
+      '2026-11-20',
+      '2026-11-20 12:00:00Z',
+      '2026-02-31T00:00:00Z',
+      '2025-02-29T00:00:00Z',
+      '2026-11-20T12:00:00+24:00',
+      'yesterday',
+      '',
+      null,
+      12345,
+      undefined,
+    ];
+    for (const value of badInstants) {
+      const snap = variant((s, doc) => {
+        if (value === undefined) delete doc.generated_at;
+        else doc.generated_at = value;
+        if (value === undefined) {
+          delete s.changes.last_attempt_at;
+          delete s.changes.last_success_at;
+        } else {
+          s.changes.last_attempt_at = value;
+          s.changes.last_success_at = value;
+        }
+      });
+      assert.equal(snap.generated_at, undefined, `generated_at ${JSON.stringify(value)} reads as absent`);
+      assert.ok(!('generated_at' in snap), `generated_at ${JSON.stringify(value)} is omitted`);
+      assert.equal(snap.tickets.changes.envelope.status, 'ok', `envelope stays valid for invalid time ${JSON.stringify(value)}`);
+      assert.equal(snap.tickets.changes.envelope.last_attempt_at, null, `last_attempt_at ${JSON.stringify(value)} reads as absent`);
+      assert.equal(snap.tickets.changes.envelope.last_success_at, null, `last_success_at ${JSON.stringify(value)} reads as absent`);
+    }
+
+    for (const valid of ['2026-11-19T09:11:00-03:00', '2026-11-20T12:00:00Z', '2024-02-29T23:59:59.5+05:30']) {
+      const snap = variant((s, doc) => {
+        doc.generated_at = valid;
+        s.changes.last_attempt_at = valid;
+        s.changes.last_success_at = valid;
+      });
+      assert.equal(snap.generated_at, valid, `generated_at ${valid} is kept`);
+      assert.equal(snap.tickets.changes.envelope.last_attempt_at, valid, `last_attempt_at ${valid} is kept`);
+      assert.equal(snap.tickets.changes.envelope.last_success_at, valid, `last_success_at ${valid} is kept`);
+    }
+
+    for (const date of ['2026-11-20', '2024-02-29', '2000-02-29']) {
+      assert.equal(format.isCalendarDate(date), true, `isCalendarDate accepts ${date}`);
+    }
+    for (const date of ['2025-02-29', '2026-02-31', '2026-13-01', '2026-00-10', '0099-01-01', '2026-11-20T00:00:00Z', '20/11/2026', '']) {
+      assert.equal(format.isCalendarDate(date), false, `isCalendarDate rejects ${JSON.stringify(date)}`);
+    }
+
+    assert.equal(
+      format.sameInstant('2026-11-19T09:11:00-03:00', '2026-11-19T12:11:00Z'),
+      true,
+      'sameInstant matches two offsets of one moment',
+    );
+    assert.equal(
+      format.sameInstant('2026-11-19T09:11:00-03:00', '2026-11-19T09:11:00Z'),
+      false,
+      'sameInstant rejects different moments',
+    );
+    assert.equal(
+      format.sameInstant('2026-11-19T09:11:00', '2026-11-19T09:11:00Z'),
+      false,
+      'sameInstant rejects a timestamp without an offset',
+    );
+  }
+
+  // Forward compatibility: a pinned copy of the pre-hou-0cn.3 reader and the current reader both
+  // read all nine sources of the full contract fixture with 0 records dropped.
+  {
+    const pinnedReader = makePinnedV1Reader();
+    const expectedCounts = {
+      incidents: 2,
+      changes: 1,
+      work_tracker_stories: 1,
+      work_tracker_bugs: 1,
+      work_tracker_tasks: 1,
+      work_tracker_subtasks: 1,
+      ritms: 1,
+    };
+    const pinned = pinnedReader.parseSnapshot(fullFixtureText);
+    assert.equal(pinned.ok, true, `pinned v1 reader parses snapshot-full.json: ${pinned.reason}`);
+    const current = format.parseSnapshot(fullFixtureText);
+    assert.equal(current.ok, true, `current reader parses snapshot-full.json: ${current.reason}`);
+
+    for (const [label, snap] of [
+      ['pinned v1 reader', pinned.snapshot],
+      ['current reader', current.snapshot],
+    ]) {
+      for (const key of TICKETS) {
+        const src = snap.tickets[key];
+        assert.equal(src.dropped, 0, `${label}: full fixture drops 0 ${key}`);
+        assert.equal(src.records.length, expectedCounts[key], `${label}: full fixture reads ${expectedCounts[key]} ${key}`);
+        assert.equal(src.effectiveStatus, 'ok', `${label}: full fixture ${key} is ok`);
+        assert.equal(src.effectiveComplete, true, `${label}: full fixture ${key} is complete`);
+      }
+      assert.equal(snap.approvals.dropped, 0, `${label}: full fixture drops 0 approvals`);
+      assert.equal(snap.approvals.records.length, 1, `${label}: full fixture reads 1 approval`);
+      assert.equal(snap.pipeline.dropped, 0, `${label}: full fixture drops 0 pipeline records`);
+      assert.equal(snap.pipeline.records.length, 6, `${label}: full fixture reads 6 pipeline records`);
+    }
+    assert.equal(current.snapshot.generated_at, '2026-11-19T09:11:00-03:00', 'current reader keeps generated_at on full fixture');
+    assert.equal(
+      current.snapshot.pipeline.records.find((r) => r.key === 'pr:org/repo-a:201').author,
+      'human',
+      'current reader keeps pr author on full fixture',
+    );
+
+    // Unknown top-level and source keys outside the contract are ignored.
+    const fullDoc = JSON.parse(fullFixtureText);
+    const withExtras = format.readSnapshotDocument({
+      ...fullDoc,
+      future_top_level_block: { version: 99 },
+      sources: { ...fullDoc.sources, another_unknown_source: 'ignored' },
+    });
+    assert.equal(withExtras.ok, true, 'extra unknown top-level and source keys parse');
+    assert.deepEqual(withExtras.snapshot, current.snapshot, 'unknown top-level and source keys change nothing');
   }
 
   // Unreadable files.
@@ -414,6 +742,142 @@ function pureCases() {
     unreadable('a root array', [base()]);
     unreadable('a root null', null);
   }
+}
+
+// Pinned copy of the baseline v1 reader (lib/snapshot-format.ts before hou-0cn.3). Kept here so
+// a forward-compatibility regression in scripts/fixtures/snapshot-full.json fails the suite.
+function makePinnedV1Reader() {
+  const { z } = require('zod');
+  const TICKET_SOURCES = [
+    'incidents',
+    'changes',
+    'work_tracker_stories',
+    'work_tracker_bugs',
+    'work_tracker_tasks',
+    'work_tracker_subtasks',
+    'ritms',
+  ];
+  const TRACKER_LISTS = ['work_tracker_stories', 'work_tracker_bugs', 'work_tracker_tasks', 'work_tracker_subtasks'];
+  const SOURCE_STATUSES = ['not_collected', 'ok', 'partial', 'error', 'auth_expired'];
+  const positiveInt = z.number().int().positive();
+  const forbidden = z.never().optional();
+  const envelopeSchema = z.object({
+    label: z.string(),
+    provider: z.string().nullable(),
+    status: z.enum(SOURCE_STATUSES),
+    complete: z.boolean(),
+    last_attempt_at: z.string().nullable(),
+    last_success_at: z.string().nullable(),
+    error: z.string().nullable(),
+    records: z.array(z.unknown()),
+  });
+  const ticketFields = {
+    key: z.string(),
+    number: z.string(),
+    title: z.string(),
+    state: z.string(),
+    link: z.string(),
+  };
+  const ticketRecordSchema = z.object(ticketFields);
+  const trackerRecordSchema = z.object({ ...ticketFields, sprint: z.string().optional() });
+  const approvalRecordSchema = z.object({ ...ticketFields, record_type: z.string() });
+  const runRecordSchema = z.object({
+    kind: z.literal('run'),
+    key: z.string(),
+    id: positiveInt,
+    repo: z.string(),
+    created_at: z.string(),
+    status: z.string(),
+    conclusion: z.string().nullable(),
+    head: z.string().nullable(),
+    changes: z.array(z.string()).optional(),
+    existing_prs: z.array(positiveInt).optional(),
+  });
+  const prRecordSchema = z.object({
+    kind: z.literal('pr'),
+    key: z.string(),
+    number: positiveInt,
+    repo: z.string(),
+    base: z.string(),
+    head: z.string(),
+    anomalies: z.array(z.string()),
+  });
+  const budgetIssueSchema = z.object({
+    kind: z.literal('issue'),
+    key: z.string(),
+    part: z.literal('budget'),
+    limit: positiveInt,
+    repo: forbidden,
+    run_id: forbidden,
+  });
+  const repoIssueSchema = z.object({
+    kind: z.literal('issue'),
+    key: z.string(),
+    part: z.string().min(1).refine((part) => part !== 'budget'),
+    repo: z.string(),
+    error: z.string(),
+    run_id: positiveInt.nullable().optional(),
+    limit: forbidden,
+  });
+  const pipelineRecordSchema = z.union([runRecordSchema, prRecordSchema, budgetIssueSchema, repoIssueSchema]);
+  const absentEnvelope = (key) => ({
+    label: key,
+    provider: null,
+    status: 'not_collected',
+    complete: false,
+    last_attempt_at: null,
+    last_success_at: null,
+    error: null,
+  });
+  const invalidEnvelope = (key) => ({ ...absentEnvelope(key), status: 'error', error: 'invalid envelope' });
+  const buildSource = (key, envelope, records, dropped) => {
+    const effectiveComplete = envelope.complete && dropped === 0;
+    const effectiveStatus = envelope.status === 'ok' && !effectiveComplete ? 'partial' : envelope.status;
+    return { key, envelope, records, dropped, effectiveStatus, effectiveComplete };
+  };
+  const readSource = (sources, key, recordSchema) => {
+    if (!Object.prototype.hasOwnProperty.call(sources, key)) return buildSource(key, absentEnvelope(key), [], 0);
+    const parsed = envelopeSchema.safeParse(sources[key]);
+    if (!parsed.success) return buildSource(key, invalidEnvelope(key), [], 0);
+    const { records: rawRecords, ...envelope } = parsed.data;
+    const records = [];
+    let dropped = 0;
+    for (const raw of rawRecords) {
+      const record = recordSchema.safeParse(raw);
+      if (record.success) records.push(record.data);
+      else dropped += 1;
+    }
+    return buildSource(key, envelope, records, dropped);
+  };
+  const isPlainObject = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const readSnapshotDocument = (document) => {
+    if (!isPlainObject(document)) return { ok: false, reason: 'the snapshot is not a JSON object' };
+    if (document.schema_version !== 1) return { ok: false, reason: "the snapshot's schema_version is not 1" };
+    if (!isPlainObject(document.sources)) return { ok: false, reason: "the snapshot's sources is not an object" };
+    const tickets = {};
+    for (const key of TICKET_SOURCES) {
+      tickets[key] = readSource(document.sources, key, TRACKER_LISTS.includes(key) ? trackerRecordSchema : ticketRecordSchema);
+    }
+    return {
+      ok: true,
+      snapshot: {
+        tickets,
+        approvals: readSource(document.sources, 'approvals', approvalRecordSchema),
+        pipeline: readSource(document.sources, 'pipeline', pipelineRecordSchema),
+      },
+    };
+  };
+  return {
+    parseSnapshot(text) {
+      let document;
+      try {
+        document = JSON.parse(text);
+      } catch {
+        return { ok: false, reason: 'the snapshot is not valid JSON' };
+      }
+      return readSnapshotDocument(document);
+    },
+  };
 }
 
 // ------------------------------------------------------------------ child: lib/snapshot.ts
