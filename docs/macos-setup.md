@@ -312,7 +312,9 @@ the chain, the file carries `schema_version` 1 and a `sources` object with the t
 also read `daily_load`, the observability sources, `series`, and `comparison`. Houston reads the
 configured path on demand and parses it again only when the file changed; when the path is unset or
 the file cannot be read, the chain answers carry the reason instead of tracker and pipeline data.
-Point `snapshotPath` at the absolute path where the collector writes that file.
+Point `snapshotPath` at the absolute path where the collector writes that file. Bringing an
+existing collector onto the contract is a job of its own, described for an agent working on the
+collector in [collector-migration.md](collector-migration.md).
 
 ### References on beads
 
