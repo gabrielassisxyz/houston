@@ -5,7 +5,7 @@
 // and days derived from it here: sample with series (including null-split,
 // single-value, empty/all-null, all-zero, absent metric), night-band window
 // ending at 03:00 (two shaded stretches), non-09:00 end_at (hour marks),
-// absent series (fallback to logs + APM with dashes in CloudWatch), partial
+// absent series (fallback to logs + APM with dashes in the HTTP columns), partial
 // series, failed series holding earlier data vs empty fallback, hidden new
 // incidents (zero new and unavailable comparison), "Madrugada indisponível"
 // (daily_load auth_expired), historical snapshot, hostile text safety,
@@ -424,8 +424,8 @@ try {
   assert.equal(await servicesSection().locator("[data-work-note]").count(), 0, "no note when series is complete");
   assert.deepEqual(
     await servicesSection().locator("[data-series-group]").allTextContents(),
-    ["Datadog", "CloudWatch"],
-    "Datadog and CloudWatch group headers",
+    ["Logs e APM", "HTTP do servidor"],
+    "group headers name the kind of data, not a vendor",
   );
   assert.deepEqual(
     await servicesSection().locator("[data-series-col]").allTextContents(),
@@ -503,7 +503,7 @@ try {
   await openDay("afternoonMarks");
   await assertAllHourAxes(["14h", "00h", "14h"], "hour marks come from end_at, not fixed 09h");
 
-  // --- 3. Without series source: fallback to logs + APM, no line, no peak, dashes in CloudWatch ---
+  // --- 3. Without series source: fallback to logs + APM, no line, no peak, dashes in the HTTP columns ---
   step = "without series (fallback mode)";
   await openDay("withoutSeries");
   assert.equal(await servicesSection().getAttribute("data-series-mode"), "fallback");

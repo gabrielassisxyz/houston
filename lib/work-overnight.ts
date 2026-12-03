@@ -123,7 +123,7 @@ function hasValidSeriesWindow(series: SummarySeriesSource | null | undefined): s
  * repeated service marks the source incomplete); shows Table A's confirmed
  * empty block when `series` is complete with zero records; otherwise reuses
  * `joinObservabilitySources` for current log/APM values with dashes in the two
- * CloudWatch columns, keeping the `series` source's own Table A state.
+ * HTTP columns, keeping the `series` source's own Table A state.
  */
 export function buildOvernightServicesView(
   sources: OvernightServicesSources,

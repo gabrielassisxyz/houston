@@ -24,31 +24,31 @@ const Y_VERTICAL_PAD = 6;
 
 export interface SeriesColumnSpec {
   metric: SeriesMetricName;
-  group: "datadog" | "cloudwatch";
+  group: "logs_apm" | "http_server";
   label: string;
 }
 
 export interface SeriesGroupSpec {
-  id: "datadog" | "cloudwatch";
+  id: "logs_apm" | "http_server";
   label: string;
   columns: readonly SeriesColumnSpec[];
 }
 
 export const SERIES_GROUPS: readonly SeriesGroupSpec[] = [
   {
-    id: "datadog",
-    label: "Datadog",
+    id: "logs_apm",
+    label: "Logs e APM",
     columns: [
-      { metric: "log_errors", group: "datadog", label: "Erros de log / h" },
-      { metric: "latency_p95_ms", group: "datadog", label: "Latência p95 (ms)" },
+      { metric: "log_errors", group: "logs_apm", label: "Erros de log / h" },
+      { metric: "latency_p95_ms", group: "logs_apm", label: "Latência p95 (ms)" },
     ],
   },
   {
-    id: "cloudwatch",
-    label: "CloudWatch",
+    id: "http_server",
+    label: "HTTP do servidor",
     columns: [
-      { metric: "requests", group: "cloudwatch", label: "Requisições / h" },
-      { metric: "errors_5xx", group: "cloudwatch", label: "Erros 5xx / h" },
+      { metric: "requests", group: "http_server", label: "Requisições / h" },
+      { metric: "errors_5xx", group: "http_server", label: "Erros 5xx / h" },
     ],
   },
 ];
