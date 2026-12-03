@@ -13,7 +13,7 @@
 //   all-zero (no peak), absent metric
 // - Services view modes: complete series, repeated service marking series or
 //   fallback source incomplete, absent/not_collected fallback to logs + APM
-//   with dashes in CloudWatch, partial series with note, failed series holding
+//   with dashes in the HTTP columns, partial series with note, failed series holding
 //   historical records vs failed empty falling back under error note, confirmed
 //   empty series, historical snapshot overlay (series and fallback)
 // - Overnight daily load: all five DayStatus values, yesterday summary after
@@ -341,7 +341,7 @@ const END_AT = "2026-11-19T09:00:00-03:00";
   assert.equal(view.rows[0].cells.log_errors.current, "12", "first record wins on repeat");
 }
 {
-  // Absent series -> fallback to logs + APM, dashes in CloudWatch, no line, no peak
+  // Absent series -> fallback to logs + APM, dashes in the HTTP columns, no line, no peak
   const doc = structuredClone(SAMPLE_DOC);
   delete doc.sources.series;
   const snap = summaryFrom(doc);
